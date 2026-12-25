@@ -4,10 +4,20 @@ import type {
   GuidebookDoc,
   ReportHeaderOptions,
   Stage1ExtractionResult,
+  UniversityMajorRequirement,
 } from '../../types/majorFit';
 
 const DB_NAME = 'major-fit-db';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
+
+export interface TeacherOverrideRecord {
+  overrideKey: string; // `${storeName || 'demo'}::${normalizedMajor}`
+  storeName: string;
+  targetMajor: string;
+  updatedAt: string;
+  universities: UniversityMajorRequirement[];
+  note?: string;
+}
 
 interface MajorFitDbSchema extends DBSchema {
   guidebooks: {
@@ -15,7 +25,7 @@ interface MajorFitDbSchema extends DBSchema {
     value: GuidebookDoc;
   };
   majorCache: {
-    key: string; // `${storeName}::${normalizedMajor}::${metadataFilter || 'ALL'}`
+    key: string;
     value: {
       cacheKey: string;
       storeName: string;
@@ -28,6 +38,10 @@ interface MajorFitDbSchema extends DBSchema {
   reports: {
     key: string;
     value: FitDiagnosisReport;
+  };
+  overrides: {
+    key: string;
+    value: TeacherOverrideRecord;
   };
 }
 
@@ -46,6 +60,9 @@ function getDb(): Promise<IDBPDatabase<MajorFitDbSchema>> {
         if (!db.objectStoreNames.contains('reports')) {
           db.createObjectStore('reports', { keyPath: 'id' });
         }
+        if (!db.objectStoreNames.contains('overrides')) {
+          db.createObjectStore('overrides', { keyPath: 'overrideKey' });
+        }
       },
     });
   }
@@ -58,6 +75,10 @@ export function buildMajorCacheKey(
   metadataFilter?: string,
 ): string {
   return `${storeName}::${targetMajor.trim().toLowerCase()}::${metadataFilter?.trim() || 'ALL'}`;
+}
+
+export function buildOverrideKey(storeName: string, targetMajor: string): string {
+  return `${storeName || 'demo'}::${targetMajor.trim().toLowerCase()}`;
 }
 
 export async function listStoredGuidebooks(): Promise<GuidebookDoc[]> {
@@ -134,6 +155,48 @@ export async function listCachedMajors(storeName?: string): Promise<string[]> {
 export async function clearMajorCache(): Promise<void> {
   const db = await getDb();
   await db.clear('majorCache');
+}
+
+// 교사 검증 오버라이드 CRUD
+export async function getTeacherMajorOverride(
+  storeName: string,
+  targetMajor: string,
+): Promise<TeacherOverrideRecord | null> {
+  const db = await getDb();
+  const key = buildOverrideKey(storeName, targetMajor);
+  return (await db.get('overrides', key)) ?? null;
+}
+
+export async function saveTeacherMajorOverride(params: {
+  storeName: string;
+  targetMajor: string;
+  universities: UniversityMajorRequirement[];
+  note?: string;
+}): Promise<TeacherOverrideRecord> {
+  const db = await getDb();
+  const record: TeacherOverrideRecord = {
+    overrideKey: buildOverrideKey(params.storeName, params.targetMajor),
+    storeName: params.storeName || 'demo',
+    targetMajor: params.targetMajor.trim(),
+    updatedAt: new Date().toISOString(),
+    universities: params.universities,
+    note: params.note,
+  };
+  await db.put('overrides', record);
+  return record;
+}
+
+export async function deleteTeacherMajorOverride(
+  storeName: string,
+  targetMajor: string,
+): Promise<void> {
+  const db = await getDb();
+  await db.delete('overrides', buildOverrideKey(storeName, targetMajor));
+}
+
+export async function listTeacherOverrides(): Promise<TeacherOverrideRecord[]> {
+  const db = await getDb();
+  return db.getAll('overrides');
 }
 
 export async function saveDiagnosisReport(report: FitDiagnosisReport): Promise<void> {
@@ -294,4 +357,97 @@ export function parseSchoolCurriculumJson(rawText: string): SchoolCurriculumBund
     offered2015: parsed.offered2015.map(String),
     offered2022: parsed.offered2022.map(String),
   };
+}
+
+/**
+ * 교사 PC 교체·이관용 전체 로컬 데이터 백업 번들 (보안상 API 키는 절대 포함하지 않음)
+ */
+export interface FullLocalBackupBundle {
+  schemaVersion: 'majorfit-full-backup-v1';
+  exportedAt: string;
+  storeName?: string;
+  schoolOffered2015: string[];
+  schoolOffered2022: string[];
+  reportHeaderOptions: ReportHeaderOptions;
+  guidebooks: GuidebookDoc[];
+  overrides: TeacherOverrideRecord[];
+  reports: FitDiagnosisReport[];
+}
+
+export function serializeFullLocalBackup(
+  bundle: Omit<FullLocalBackupBundle, 'schemaVersion' | 'exportedAt'>,
+): string {
+  const payload: FullLocalBackupBundle = {
+    schemaVersion: 'majorfit-full-backup-v1',
+    exportedAt: new Date().toISOString(),
+    ...bundle,
+  };
+  return JSON.stringify(payload, null, 2);
+}
+
+export function parseFullLocalBackup(rawText: string): FullLocalBackupBundle {
+  const parsed = JSON.parse(rawText) as Partial<FullLocalBackupBundle>;
+  if (
+    !parsed ||
+    parsed.schemaVersion !== 'majorfit-full-backup-v1' ||
+    !Array.isArray(parsed.schoolOffered2015) ||
+    !Array.isArray(parsed.schoolOffered2022)
+  ) {
+    throw new Error('유효한 MajorFit 전체 백업 JSON 파일이 아닙니다.');
+  }
+  return {
+    schemaVersion: 'majorfit-full-backup-v1',
+    exportedAt: parsed.exportedAt ?? new Date().toISOString(),
+    storeName: typeof parsed.storeName === 'string' ? parsed.storeName : '',
+    schoolOffered2015: parsed.schoolOffered2015.map(String),
+    schoolOffered2022: parsed.schoolOffered2022.map(String),
+    reportHeaderOptions:
+      parsed.reportHeaderOptions ?? { ...DEFAULT_REPORT_HEADER_OPTIONS },
+    guidebooks: Array.isArray(parsed.guidebooks) ? parsed.guidebooks : [],
+    overrides: Array.isArray(parsed.overrides) ? parsed.overrides : [],
+    reports: Array.isArray(parsed.reports) ? parsed.reports : [],
+  };
+}
+
+export async function exportFullLocalBackupFromDb(params: {
+  storeName: string;
+  schoolOffered2015: string[];
+  schoolOffered2022: string[];
+  reportHeaderOptions: ReportHeaderOptions;
+}): Promise<string> {
+  const [guidebooks, overrides, reports] = await Promise.all([
+    listStoredGuidebooks(),
+    listTeacherOverrides(),
+    listDiagnosisReports(),
+  ]);
+  return serializeFullLocalBackup({
+    storeName: params.storeName,
+    schoolOffered2015: params.schoolOffered2015,
+    schoolOffered2022: params.schoolOffered2022,
+    reportHeaderOptions: params.reportHeaderOptions,
+    guidebooks,
+    overrides,
+    reports,
+  });
+}
+
+export async function restoreFullLocalBackupToDb(
+  bundle: FullLocalBackupBundle,
+): Promise<void> {
+  const db = await getDb();
+  await replaceStoredGuidebooks(bundle.guidebooks);
+
+  const txOverride = db.transaction('overrides', 'readwrite');
+  await txOverride.store.clear();
+  for (const ov of bundle.overrides) {
+    await txOverride.store.put(ov);
+  }
+  await txOverride.done;
+
+  const txReports = db.transaction('reports', 'readwrite');
+  await txReports.store.clear();
+  for (const rep of bundle.reports) {
+    await txReports.store.put(rep);
+  }
+  await txReports.done;
 }

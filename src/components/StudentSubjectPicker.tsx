@@ -1,7 +1,9 @@
 import { useRef, useState } from 'react';
 import {
+  AlertTriangle,
   CalendarClock,
   CheckCircle2,
+  ClipboardPaste,
   Download,
   FileSpreadsheet,
   GraduationCap,
@@ -14,24 +16,27 @@ import {
   X,
 } from 'lucide-react';
 import {
+  ALL_DEMO_MAJORS,
   SAMPLE_CLASS_BATCH_ROWS,
   SAMPLE_STUDENT_PRESETS,
 } from '../constants/demoGuidebookData';
 import {
   getSelectableSubjects,
-  POPULAR_MAJORS,
   SUBJECT_AREAS,
 } from '../constants/subjectEquivalenceMap';
 import { buildSampleClassCsvTemplate } from '../services/export/classCounselCsvExporter';
 import type {
   ClassBatchRow,
   CurriculumVersion,
+  PrerequisiteWarning,
   StudentSubjectProfile,
 } from '../types/majorFit';
 
 interface StudentSubjectPickerProps {
   student: StudentSubjectProfile;
+  prerequisiteWarnings: PrerequisiteWarning[];
   onChangeStudent: (next: StudentSubjectProfile) => void;
+  onApplySmartPaste: (rawText: string, track: 'completed' | 'planned') => void;
   isDiagnosing: boolean;
   isBatchRunning: boolean;
   onRunDiagnosis: (options?: { forceRefreshStage1?: boolean }) => Promise<void>;
@@ -41,7 +46,9 @@ interface StudentSubjectPickerProps {
 
 export function StudentSubjectPicker({
   student,
+  prerequisiteWarnings,
   onChangeStudent,
+  onApplySmartPaste,
   isDiagnosing,
   isBatchRunning,
   onRunDiagnosis,
@@ -53,12 +60,16 @@ export function StudentSubjectPicker({
     'completed',
   );
   const [secondaryMajorDraft, setSecondaryMajorDraft] = useState('');
+  const [customSubjectDraft, setCustomSubjectDraft] = useState('');
+  const [showSmartPaste, setShowSmartPaste] = useState(false);
+  const [smartPasteText, setSmartPasteText] = useState('');
   const csvInputRef = useRef<HTMLInputElement>(null);
 
   const selectableSubjects = getSelectableSubjects(student.curriculum);
   const completedSet = new Set(student.completedSubjects);
   const plannedList = student.plannedSubjects ?? [];
   const plannedSet = new Set(plannedList);
+  const customList = student.customSubjects ?? [];
   const secondaryMajors = student.secondaryMajors ?? [];
 
   const toggleSubject = (name: string) => {
@@ -66,7 +77,6 @@ export function StudentSubjectPicker({
       const nextCompleted = completedSet.has(name)
         ? student.completedSubjects.filter((s) => s !== name)
         : [...student.completedSubjects, name];
-      // 완료로 옮긴 과목은 예정에서 자동 제거
       const nextPlanned = plannedList.filter((s) => s !== name);
       onChangeStudent({
         ...student,
@@ -74,7 +84,6 @@ export function StudentSubjectPicker({
         plannedSubjects: nextPlanned,
       });
     } else {
-      // 이미 이수 완료된 과목은 예정으로 토글하지 않고 안내성으로 완료에서 옮기거나 유지
       if (completedSet.has(name)) {
         onChangeStudent({
           ...student,
@@ -91,6 +100,23 @@ export function StudentSubjectPicker({
         plannedSubjects: nextPlanned,
       });
     }
+  };
+
+  const addCustomSubject = (raw: string) => {
+    const clean = raw.trim();
+    if (!clean || customList.includes(clean)) return;
+    onChangeStudent({
+      ...student,
+      customSubjects: [...customList, clean],
+    });
+    setCustomSubjectDraft('');
+  };
+
+  const removeCustomSubject = (name: string) => {
+    onChangeStudent({
+      ...student,
+      customSubjects: customList.filter((c) => c !== name),
+    });
   };
 
   const addSecondaryMajor = (raw: string) => {
@@ -197,7 +223,9 @@ export function StudentSubjectPicker({
                         ...preset.profile,
                         completedSubjects: [...preset.profile.completedSubjects],
                         plannedSubjects: [...(preset.profile.plannedSubjects ?? [])],
+                        customSubjects: [...(preset.profile.customSubjects ?? [])],
                         secondaryMajors: [...(preset.profile.secondaryMajors ?? [])],
+                        pinnedUniversities: [],
                       })
                     }
                     title={preset.description}
@@ -280,27 +308,43 @@ export function StudentSubjectPicker({
             </div>
           </div>
 
-          {/* 1지망 희망 전공 */}
+          {/* 1지망 희망 전공 (15개 계열 자동완성) */}
           <div>
             <label htmlFor="target-major" className="block text-[11px] font-medium text-slate-600">
-              1지망 희망 전공 계열 / 학과
+              1지망 희망 전공 계열 / 학과 (샘플 15개 계열 내장)
             </label>
             <input
               id="target-major"
               type="text"
+              list="all-majors-datalist"
               value={student.targetMajor}
               onChange={(e) =>
-                onChangeStudent({ ...student, targetMajor: e.target.value })
+                onChangeStudent({
+                  ...student,
+                  targetMajor: e.target.value,
+                  pinnedUniversities: [],
+                })
               }
-              placeholder="예: 반도체·전자공학, 컴퓨터공학, 의예과"
+              placeholder="예: 반도체·전자공학, 약학·생명공학, 미디어·커뮤니케이션"
               className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none"
             />
+            <datalist id="all-majors-datalist">
+              {ALL_DEMO_MAJORS.map((m) => (
+                <option key={m} value={m} />
+              ))}
+            </datalist>
             <div className="mt-1.5 flex flex-wrap gap-1">
-              {POPULAR_MAJORS.slice(0, 6).map((major) => (
+              {ALL_DEMO_MAJORS.slice(0, 8).map((major) => (
                 <button
                   key={major}
                   type="button"
-                  onClick={() => onChangeStudent({ ...student, targetMajor: major })}
+                  onClick={() =>
+                    onChangeStudent({
+                      ...student,
+                      targetMajor: major,
+                      pinnedUniversities: [],
+                    })
+                  }
                   className={`rounded-full border px-2 py-0.5 text-[11px] transition-colors ${
                     student.targetMajor === major
                       ? 'border-blue-300 bg-blue-50 font-semibold text-blue-800'
@@ -347,7 +391,7 @@ export function StudentSubjectPicker({
               <div className="mt-2 flex gap-1.5">
                 <input
                   type="text"
-                  list="popular-majors-datalist"
+                  list="all-majors-datalist"
                   value={secondaryMajorDraft}
                   onChange={(e) => setSecondaryMajorDraft(e.target.value)}
                   onKeyDown={(e) => {
@@ -356,15 +400,10 @@ export function StudentSubjectPicker({
                       addSecondaryMajor(secondaryMajorDraft);
                     }
                   }}
-                  placeholder="비교할 2·3지망 입력 (예: 기계공학)"
+                  placeholder="비교할 2·3지망 입력 (예: 수학과·통계학)"
                   aria-label="비교할 2·3지망 전공 입력"
                   className="min-w-0 flex-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none"
                 />
-                <datalist id="popular-majors-datalist">
-                  {POPULAR_MAJORS.map((m) => (
-                    <option key={m} value={m} />
-                  ))}
-                </datalist>
                 <button
                   type="button"
                   disabled={!secondaryMajorDraft.trim()}
@@ -378,7 +417,7 @@ export function StudentSubjectPicker({
             )}
           </div>
 
-          {/* 이수 완료 vs 수강 예정 2트랙 과목 선택 */}
+          {/* 이수 완료 vs 수강 예정 2트랙 + Smart Paste */}
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-[11px]">
@@ -408,24 +447,101 @@ export function StudentSubjectPicker({
                 </button>
               </div>
 
-              {(student.completedSubjects.length > 0 || plannedList.length > 0) && (
+              <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() =>
-                    onChangeStudent({
-                      ...student,
-                      completedSubjects: [],
-                      plannedSubjects: [],
-                    })
-                  }
-                  className="text-[11px] font-medium text-slate-500 hover:text-rose-700"
+                  onClick={() => setShowSmartPaste((prev) => !prev)}
+                  className="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2 py-1 text-[11px] font-semibold text-blue-800 hover:bg-blue-100"
                 >
-                  전체 초기화
+                  <ClipboardPaste className="h-3 w-3" aria-hidden="true" />
+                  붙여넣기 인식
                 </button>
-              )}
+                {(student.completedSubjects.length > 0 ||
+                  plannedList.length > 0 ||
+                  customList.length > 0) && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onChangeStudent({
+                        ...student,
+                        completedSubjects: [],
+                        plannedSubjects: [],
+                        customSubjects: [],
+                      })
+                    }
+                    className="text-[11px] font-medium text-slate-500 hover:text-rose-700"
+                  >
+                    초기화
+                  </button>
+                )}
+              </div>
             </div>
 
-            <div className="max-h-72 space-y-3 overflow-y-auto rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+            {/* Smart Paste 패널 */}
+            {showSmartPaste && (
+              <div className="space-y-2 rounded-lg border border-blue-200 bg-blue-50/50 p-2.5">
+                <p className="text-[11px] text-blue-900">
+                  NEIS·엑셀에서 복사한 수강 내역을 붙여넣으면 <strong>과목명만 로컬 추출</strong>하고
+                  실명·학번·등급은 즉시 폐기합니다.
+                </p>
+                <textarea
+                  rows={2}
+                  value={smartPasteText}
+                  onChange={(e) => setSmartPasteText(e.target.value)}
+                  placeholder="예: 대수  4학점  A / 미적분Ⅰ  미적분Ⅱ  물리학  역학과 에너지"
+                  className="w-full resize-none rounded-md border border-blue-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
+                />
+                <div className="flex justify-end gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSmartPasteText('');
+                      setShowSmartPaste(false);
+                    }}
+                    className="rounded-md px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-200/70"
+                  >
+                    닫기
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!smartPasteText.trim()}
+                    onClick={() => {
+                      onApplySmartPaste(smartPasteText, subjectTrack);
+                      setSmartPasteText('');
+                      setShowSmartPaste(false);
+                    }}
+                    className="rounded-md bg-blue-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-blue-800 disabled:opacity-45"
+                  >
+                    {subjectTrack === 'completed' ? '완료 목록에 자동 체크' : '예정 목록에 자동 체크'}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* 선수과목 위계 경고 배너 */}
+            {prerequisiteWarnings.length > 0 && (
+              <div
+                role="alert"
+                className="space-y-1.5 rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-[11px] text-amber-950"
+              >
+                <div className="flex items-center gap-1.5 font-bold text-amber-900">
+                  <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-700" aria-hidden="true" />
+                  교과 위계(선수과목 누락) 주의 ({prerequisiteWarnings.length}건)
+                </div>
+                {prerequisiteWarnings.map((w) => (
+                  <div key={w.subject} className="leading-snug text-amber-900">
+                    • <strong>{w.subject}</strong> 선택 시 선수과목{' '}
+                    <span className="font-semibold underline">
+                      {w.missingPrerequisites.join(', ')}
+                    </span>{' '}
+                    미포함 — {w.guidance}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* 과목 체크박스 목록 */}
+            <div className="max-h-64 space-y-3 overflow-y-auto rounded-lg border border-slate-200 bg-slate-50/70 p-3">
               {SUBJECT_AREAS.map((area) => {
                 const items = selectableSubjects.filter((s) => s.area === area);
                 return (
@@ -480,14 +596,61 @@ export function StudentSubjectPicker({
                 );
               })}
             </div>
-            <p className="text-[11px] leading-relaxed text-slate-500">
-              <strong className="font-semibold text-slate-700">½ 표시 과목</strong>은
-              2015 통합 1과목이 2022 2과목으로 분할된 과목으로, 엄격 판정 기준(1과목=50%,
-              2과목 모두=100%)이 적용됩니다.
-            </p>
+
+            {/* 학교 특색 · 고시외 커스텀 과목 태그 */}
+            <div className="space-y-1.5 rounded-lg border border-slate-200 bg-slate-50/50 p-2.5">
+              <div className="text-[11px] font-medium text-slate-600">
+                학교 특색 · 전문교과 커스텀 과목 추가
+              </div>
+              {customList.length > 0 && (
+                <div className="flex flex-wrap gap-1">
+                  {customList.map((cs) => (
+                    <span
+                      key={cs}
+                      className="inline-flex items-center gap-1 rounded-full border border-teal-200 bg-teal-50 px-2 py-0.5 text-[11px] font-medium text-teal-900"
+                    >
+                      {cs}
+                      <button
+                        type="button"
+                        onClick={() => removeCustomSubject(cs)}
+                        aria-label={`${cs} 커스텀 과목 제거`}
+                        className="rounded-full p-0.5 hover:bg-teal-100"
+                      >
+                        <X className="h-3 w-3" aria-hidden="true" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  value={customSubjectDraft}
+                  onChange={(e) => setCustomSubjectDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      addCustomSubject(customSubjectDraft);
+                    }
+                  }}
+                  placeholder="예: 선형대수학, 고급 생명과학 실험, 국제경제"
+                  aria-label="커스텀 과목명 입력"
+                  className="min-w-0 flex-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  disabled={!customSubjectDraft.trim()}
+                  onClick={() => addCustomSubject(customSubjectDraft)}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-45"
+                >
+                  <Plus className="h-3 w-3" aria-hidden="true" />
+                  추가
+                </button>
+              </div>
+            </div>
           </div>
 
-          {/* 교사 상담 메모 (로컬 전용) */}
+          {/* 교사 상담 메모 */}
           <div>
             <label htmlFor="counselor-memo" className="block text-[11px] font-medium text-slate-600">
               교사 상담 소견 메모 (1p 리포트 하단 반영 · API 미전송)

@@ -9,7 +9,10 @@ import {
   HelpCircle,
   Image as ImageIcon,
   Loader2,
+  PencilLine,
+  Pin,
   RefreshCw,
+  ShieldCheck,
   XCircle,
 } from 'lucide-react';
 import type {
@@ -23,10 +26,15 @@ interface UniversityMatrixTabProps {
   report: FitDiagnosisReport;
   isLiveMode: boolean;
   isDiagnosing: boolean;
+  pinnedUniversities: string[];
   mediaPreviews: Record<string, string>;
   loadingMediaId: string | null;
   multiMajorItems: MultiMajorComparisonItem[];
   sharedCoreSubjects: Array<{ subject: string; majorCount: number }>;
+  onTogglePinUniversity: (universityName: string) => void;
+  onClearPinnedUniversities: () => void;
+  onApplyPinnedDiagnosis: () => Promise<void>;
+  onOpenOverrideEditor: () => void;
   onSwitchPrimaryMajor: (major: string) => void;
   onLoadCitationMedia: (mediaId: string) => Promise<void>;
   onForceRefreshStage1: () => Promise<void>;
@@ -65,10 +73,15 @@ export function UniversityMatrixTab({
   report,
   isLiveMode,
   isDiagnosing,
+  pinnedUniversities,
   mediaPreviews,
   loadingMediaId,
   multiMajorItems,
   sharedCoreSubjects,
+  onTogglePinUniversity,
+  onClearPinnedUniversities,
+  onApplyPinnedDiagnosis,
+  onOpenOverrideEditor,
   onSwitchPrimaryMajor,
   onLoadCitationMedia,
   onForceRefreshStage1,
@@ -77,6 +90,16 @@ export function UniversityMatrixTab({
   const topMissing = localMatch.topMissingCoreSubjects[0];
   const plannedGain =
     localMatch.averageCoreRate - localMatch.completedOnlyAverageCoreRate;
+
+  const allUniversityNames = Array.from(
+    new Set(stage1.universities.map((u) => u.universityName)),
+  );
+  const pinnedSet = new Set(pinnedUniversities);
+
+  const visibleUniversityResults =
+    pinnedUniversities.length > 0
+      ? localMatch.universityResults.filter((u) => pinnedSet.has(u.universityName))
+      : localMatch.universityResults;
 
   return (
     <div className="space-y-5">
@@ -126,22 +149,36 @@ export function UniversityMatrixTab({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {stage1.teacherVerified && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-800">
+              <ShieldCheck className="h-3 w-3" aria-hidden="true" />
+              교사 검증 확정
+            </span>
+          )}
           {stage1.metadataFilter && (
             <span className="rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-medium text-indigo-800">
               필터: {stage1.metadataFilter}
             </span>
           )}
-          {stage1.fromCache && (
+          {stage1.fromCache && !stage1.teacherVerified && (
             <span className="rounded-full border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-medium text-blue-800">
               전공 기준 캐시 사용
             </span>
           )}
-          {stage1.isDemoData && (
+          {stage1.isDemoData && !stage1.teacherVerified && (
             <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-medium text-amber-800">
               체험용 샘플 기준
             </span>
           )}
+          <button
+            type="button"
+            onClick={onOpenOverrideEditor}
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+          >
+            <PencilLine className="h-3.5 w-3.5" aria-hidden="true" />
+            기준 보정 · 신구대조
+          </button>
           {isLiveMode && (
             <button
               type="button"
@@ -159,6 +196,55 @@ export function UniversityMatrixTab({
         </div>
       </div>
 
+      {/* 목표 대학 핀(Pin) 필터 바 */}
+      {allUniversityNames.length > 1 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="inline-flex items-center gap-1 font-semibold text-slate-700">
+              <Pin className="h-3.5 w-3.5 text-blue-700" aria-hidden="true" />
+              목표 대학 집중 핀
+            </span>
+            {allUniversityNames.map((univName) => {
+              const pinned = pinnedSet.has(univName);
+              return (
+                <button
+                  key={univName}
+                  type="button"
+                  onClick={() => onTogglePinUniversity(univName)}
+                  aria-pressed={pinned}
+                  className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
+                    pinned
+                      ? 'border-blue-600 bg-blue-700 text-white'
+                      : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-blue-300'
+                  }`}
+                >
+                  {univName}
+                </button>
+              );
+            })}
+          </div>
+
+          {pinnedUniversities.length > 0 && (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={onApplyPinnedDiagnosis}
+                className="rounded-md bg-blue-50 px-2 py-1 text-[11px] font-semibold text-blue-800 hover:bg-blue-100"
+              >
+                핀 대학만으로 리포트 갱신
+              </button>
+              <button
+                type="button"
+                onClick={onClearPinnedUniversities}
+                className="text-[11px] font-medium text-slate-500 hover:text-slate-900"
+              >
+                전체 보기
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* 복수 희망 전공 (1~3지망) 실시간 비교 */}
       <MajorCompareView
         items={multiMajorItems}
@@ -168,7 +254,10 @@ export function UniversityMatrixTab({
 
       {/* 대학별 충족 매트릭스 카드 목록 */}
       <div className="space-y-3">
-        {localMatch.universityResults.map((univ) => {
+        {(visibleUniversityResults.length > 0
+          ? visibleUniversityResults
+          : localMatch.universityResults
+        ).map((univ) => {
           const badge = getStatusBadge(univ.status);
           const StatusIcon = badge.Icon;
 
@@ -362,7 +451,7 @@ export function UniversityMatrixTab({
         })}
       </div>
 
-      {/* 가이드북 원문 출처 (file_citation & media_id 미리보기) */}
+      {/* 가이드북 원문 출처 */}
       <section className="rounded-xl border border-slate-200 bg-white p-4">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">

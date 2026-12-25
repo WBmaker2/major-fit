@@ -1,11 +1,15 @@
 import {
   AlertTriangle,
+  BookMarked,
   Building2,
   CheckCircle2,
   Code2,
+  FileCode2,
   FileDown,
   FileSignature,
   Globe,
+  ImageDown,
+  Loader2,
   Printer,
   School,
   Sparkles,
@@ -14,16 +18,26 @@ import type {
   CoursePrescriptionItem,
   FitDiagnosisReport,
   ReportHeaderOptions,
+  SemesterRoadmapItem,
+  SemesterSlot,
+  SetekBridgeSuggestion,
   SupplementRoute,
 } from '../../types/majorFit';
+import { SemesterRoadmapPanel } from './SemesterRoadmapPanel';
 
 interface Prescription1pTabProps {
   report: FitDiagnosisReport;
   includeLocalName: boolean;
   headerOptions: ReportHeaderOptions;
+  semesterRoadmap: SemesterRoadmapItem[];
+  setekBridges: SetekBridgeSuggestion[];
+  isExportingPng: boolean;
+  onMoveRoadmapSemester: (id: string, nextSemester: SemesterSlot) => void;
   onToggleIncludeLocalName: (next: boolean) => void;
   onChangeHeaderOptions: (next: ReportHeaderOptions) => void;
   onDownloadHwpx: () => Promise<void>;
+  onDownloadHtml: () => void;
+  onDownloadPng: () => Promise<void>;
 }
 
 function getRouteMeta(route: SupplementRoute) {
@@ -90,23 +104,32 @@ export function Prescription1pTab({
   report,
   includeLocalName,
   headerOptions,
+  semesterRoadmap,
+  setekBridges,
+  isExportingPng,
+  onMoveRoadmapSemester,
   onToggleIncludeLocalName,
   onChangeHeaderOptions,
   onDownloadHwpx,
+  onDownloadHtml,
+  onDownloadPng,
 }: Prescription1pTabProps) {
   const { stage2, localMatch, student, stage1 } = report;
 
   const inSchoolItems = stage2.prescriptions.filter((p) => p.route === 'IN_SCHOOL');
   const externalItems = stage2.prescriptions.filter((p) => p.route !== 'IN_SCHOOL');
 
-  // Stage 2 verifiedMetrics와 로컬 매칭 교차 검산 불일치 탐지
   const mismatchCount = stage2.verifiedMetrics.filter((vm) => {
     const local = localMatch.universityResults.find(
       (u) =>
         u.universityName === vm.universityName &&
         u.departmentName === vm.departmentName,
     );
-    return local && local.foundInGuide && Math.abs(local.coreFulfillmentRate - vm.verifiedCoreRate) > 1;
+    return (
+      local &&
+      local.foundInGuide &&
+      Math.abs(local.coreFulfillmentRate - vm.verifiedCoreRate) > 1
+    );
   }).length;
 
   const studentDisplayLabel =
@@ -147,7 +170,7 @@ export function Prescription1pTab({
             {mismatchCount > 0 && (
               <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
                 <AlertTriangle className="h-3 w-3" aria-hidden="true" />
-                교차 검산 차이 {mismatchCount}건 확인 필요
+                교차 검산 차이 {mismatchCount}건
               </span>
             )}
 
@@ -162,21 +185,42 @@ export function Prescription1pTab({
             </label>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={onDownloadHwpx}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-800"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-800"
             >
               <FileDown className="h-4 w-4" aria-hidden="true" />
-              1p 상담 리포트 .hwpx
+              1p 리포트 .hwpx
+            </button>
+            <button
+              type="button"
+              disabled={isExportingPng}
+              onClick={onDownloadPng}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-800 transition-colors hover:bg-blue-100 disabled:opacity-50"
+            >
+              {isExportingPng ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+              ) : (
+                <ImageDown className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+              PNG 요약 카드
+            </button>
+            <button
+              type="button"
+              onClick={onDownloadHtml}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+            >
+              <FileCode2 className="h-3.5 w-3.5" aria-hidden="true" />
+              단일 HTML
             </button>
             <button
               type="button"
               onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
             >
-              <Printer className="h-4 w-4" aria-hidden="true" />
+              <Printer className="h-3.5 w-3.5" aria-hidden="true" />
               A4 인쇄
             </button>
           </div>
@@ -184,10 +228,10 @@ export function Prescription1pTab({
 
         {/* 공문서 헤더 & 서명란 옵션 */}
         <div className="border-t border-slate-200 pt-3">
-          <div className="mb-2 flex items-center justify-between gap-2 text-xs">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="inline-flex items-center gap-1.5 font-semibold text-slate-800">
               <FileSignature className="h-3.5 w-3.5 text-blue-700" aria-hidden="true" />
-              공문서 헤더 · 상담 확인 서명란 옵션 (.hwpx 및 A4 인쇄 동시 반영)
+              공문서 헤더 · 서명란 옵션 (.hwpx / HTML / PNG / A4 인쇄 동시 반영)
             </span>
             <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-slate-700">
               <input
@@ -282,6 +326,12 @@ export function Prescription1pTab({
         )}
       </div>
 
+      {/* 4학기 보완 수강 로드맵 (고1~고3) */}
+      <SemesterRoadmapPanel
+        items={semesterRoadmap}
+        onMoveSemester={onMoveRoadmapSemester}
+      />
+
       {/* 보완 수강 처방 (교내 vs 공동교육과정/온라인학교) - 화면용 */}
       <div className="no-print grid gap-4 md:grid-cols-2">
         <section className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
@@ -330,6 +380,49 @@ export function Prescription1pTab({
           </div>
         </section>
       </div>
+
+      {/* 미이수 과목 -> 교내 유사 과목 세특 탐구 브릿지 */}
+      {setekBridges.length > 0 && (
+        <section className="no-print rounded-xl border border-indigo-200 bg-indigo-50/40 p-4">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="flex items-center gap-1.5 text-sm font-semibold text-indigo-950">
+              <BookMarked className="h-4 w-4 text-indigo-700" aria-hidden="true" />
+              미이수 과목 → 교내 유사 과목 세특(심화 탐구) 브릿지
+            </h3>
+            <span className="text-[11px] font-medium text-indigo-700">
+              이수 불가 시 학생부 서류 보완 가이드
+            </span>
+          </div>
+          <div className="mt-3 grid gap-3 md:grid-cols-2">
+            {setekBridges.map((bridge) => (
+              <div
+                key={`${bridge.missingSubject}-${bridge.anchorSubject}`}
+                className="rounded-lg border border-indigo-200/80 bg-white p-3 text-xs"
+              >
+                <div className="flex flex-wrap items-center gap-1.5 font-bold text-slate-900">
+                  <span className="rounded bg-rose-50 px-1.5 py-0.5 text-rose-800">
+                    미이수: {bridge.missingSubject}
+                  </span>
+                  <span className="text-slate-400">→</span>
+                  <span className="rounded bg-blue-50 px-1.5 py-0.5 text-blue-800">
+                    교내 {bridge.anchorSubject} 세특 연계
+                  </span>
+                </div>
+                <ul className="mt-2 list-disc space-y-1 pl-4 text-slate-700">
+                  {bridge.topics.map((topic, idx) => (
+                    <li key={idx} className="leading-snug">
+                      {topic}
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-2 text-[11px] leading-relaxed text-slate-500">
+                  {bridge.tip}
+                </p>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* A4 1페이지 진학 상담 리포트 인쇄 미리보기 시트 */}
       <section
@@ -475,15 +568,21 @@ export function Prescription1pTab({
           <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
             <h3 className="flex items-center gap-1 text-xs font-bold text-slate-900">
               <CheckCircle2 className="h-3.5 w-3.5 text-emerald-700" aria-hidden="true" />
-              3. 다음 학기 수강 보완 체크리스트
+              3. 다음 학기 수강 보완 &amp; 세특 브릿지
             </h3>
             <ul className="mt-1.5 space-y-1 text-xs text-slate-700">
-              {stage2.nextSemesterPlan.slice(0, 4).map((step, idx) => (
+              {stage2.nextSemesterPlan.slice(0, 3).map((step, idx) => (
                 <li key={idx} className="leading-snug">
                   {idx + 1}. {step}
                 </li>
               ))}
             </ul>
+            {setekBridges[0] && (
+              <p className="mt-2 border-t border-slate-200 pt-1.5 text-[11px] text-indigo-900">
+                <strong>세특 연계 추천:</strong> {setekBridges[0].missingSubject} → 교내{' '}
+                {setekBridges[0].anchorSubject} ({setekBridges[0].topics[0]})
+              </p>
+            )}
           </div>
         </div>
 

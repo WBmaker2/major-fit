@@ -12,11 +12,13 @@ import {
 } from 'lucide-react';
 import { ApiSettingsDialog } from './components/ApiSettingsDialog';
 import { CounselHistoryDrawer } from './components/CounselHistoryDrawer';
+import { GuidebookOverrideEditor } from './components/GuidebookOverrideEditor';
 import { GuidebookVaultPanel } from './components/GuidebookVaultPanel';
 import { StudentSubjectPicker } from './components/StudentSubjectPicker';
 import { ClassCounselTableTab } from './components/tabs/ClassCounselTableTab';
 import { Prescription1pTab } from './components/tabs/Prescription1pTab';
 import { UniversityMatrixTab } from './components/tabs/UniversityMatrixTab';
+import { findDemoStage1ForMajor } from './constants/demoGuidebookData';
 import { useMajorFit, type WorkspaceTab } from './hooks/useMajorFit';
 
 const TABS: Array<{ id: WorkspaceTab; label: string; Icon: typeof LayoutGrid }> = [
@@ -29,6 +31,7 @@ export function App() {
   const mf = useMajorFit();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [overrideEditorOpen, setOverrideEditorOpen] = useState(false);
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   const handleTabKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
@@ -54,6 +57,10 @@ export function App() {
       tabRefs.current[last]?.focus();
     }
   };
+
+  const baselineUniversities = findDemoStage1ForMajor(
+    mf.report.stage1.targetMajor,
+  ).universities;
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
@@ -112,7 +119,7 @@ export function App() {
               }`}
             >
               <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
-              {mf.hasApiKey ? 'API 연결됨 · 학교 과목 설정' : 'API 키 · 학교 과목 설정'}
+              {mf.hasApiKey ? 'API 연결됨 · 학교 과목 설정' : 'API 키 · 학교 과목 · 백업'}
             </button>
           </div>
         </div>
@@ -175,7 +182,9 @@ export function App() {
 
           <StudentSubjectPicker
             student={mf.student}
+            prerequisiteWarnings={mf.prerequisiteWarnings}
             onChangeStudent={mf.setStudent}
+            onApplySmartPaste={mf.applySmartPasteSubjects}
             isDiagnosing={mf.isDiagnosing}
             isBatchRunning={mf.isBatchRunning}
             onRunDiagnosis={mf.runDiagnosis}
@@ -239,10 +248,15 @@ export function App() {
                   report={mf.report}
                   isLiveMode={mf.isLiveMode}
                   isDiagnosing={mf.isDiagnosing}
+                  pinnedUniversities={mf.student.pinnedUniversities ?? []}
                   mediaPreviews={mf.mediaPreviews}
                   loadingMediaId={mf.loadingMediaId}
                   multiMajorItems={mf.multiMajorComparison.items}
                   sharedCoreSubjects={mf.multiMajorComparison.sharedCoreSubjects}
+                  onTogglePinUniversity={mf.togglePinnedUniversity}
+                  onClearPinnedUniversities={mf.clearPinnedUniversities}
+                  onApplyPinnedDiagnosis={() => mf.runDiagnosis()}
+                  onOpenOverrideEditor={() => setOverrideEditorOpen(true)}
                   onSwitchPrimaryMajor={(nextMajor) => {
                     const prevPrimary = mf.student.targetMajor;
                     const nextSecondary = [
@@ -257,6 +271,7 @@ export function App() {
                       ...mf.student,
                       targetMajor: nextMajor,
                       secondaryMajors: nextSecondary,
+                      pinnedUniversities: [],
                     };
                     mf.setStudent(nextProfile);
                     void mf.runDiagnosis({ overrideProfile: nextProfile });
@@ -279,9 +294,15 @@ export function App() {
                   report={mf.report}
                   includeLocalName={mf.includeLocalNameInExport}
                   headerOptions={mf.reportHeaderOptions}
+                  semesterRoadmap={mf.semesterRoadmap}
+                  setekBridges={mf.setekBridges}
+                  isExportingPng={mf.isExportingPng}
+                  onMoveRoadmapSemester={mf.moveRoadmapItemSemester}
                   onToggleIncludeLocalName={mf.setIncludeLocalNameInExport}
                   onChangeHeaderOptions={mf.updateReportHeaderOptions}
                   onDownloadHwpx={mf.downloadHwpxReport}
+                  onDownloadHtml={mf.downloadStandaloneHtml}
+                  onDownloadPng={mf.downloadSummaryPng}
                 />
               )}
             </div>
@@ -317,8 +338,11 @@ export function App() {
         schoolOffered2015={mf.schoolOffered2015}
         schoolOffered2022={mf.schoolOffered2022}
         onSaveSchoolOffered={mf.updateSchoolOffered}
+        onApplySchoolOfferedPaste={mf.applySchoolOfferedPaste}
         onExportSchoolCurriculum={mf.exportSchoolCurriculumFile}
         onImportSchoolCurriculum={mf.importSchoolCurriculumFile}
+        onExportFullBackup={mf.exportFullBackupFile}
+        onImportFullBackup={mf.importFullBackupFile}
       />
 
       <CounselHistoryDrawer
@@ -328,6 +352,15 @@ export function App() {
         currentReportId={mf.report.id}
         onSelectReport={mf.selectReportFromHistory}
         onDeleteReport={mf.removeReportFromHistory}
+      />
+
+      <GuidebookOverrideEditor
+        open={overrideEditorOpen}
+        onClose={() => setOverrideEditorOpen(false)}
+        stage1={mf.report.stage1}
+        baselineUniversities={baselineUniversities}
+        onSaveOverride={mf.saveGuidebookOverride}
+        onResetOverride={mf.resetGuidebookOverride}
       />
     </div>
   );

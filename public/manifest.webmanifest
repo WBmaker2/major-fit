@@ -1,0 +1,18 @@
+{
+  "name": "MajorFit — 고교 진로·진학 교과 이수 적합성 진단기",
+  "short_name": "MajorFit",
+  "description": "대학별 전공 연계 권장 과목 대조 및 1페이지 진학 상담 리포트 생성기",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#1e3a8a",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

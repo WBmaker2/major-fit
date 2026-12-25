@@ -8,6 +8,8 @@ export type SubjectArea =
   | '국어·영어'
   | '제2외국어·교양';
 
+export type SemesterSlot = '2-1' | '2-2' | '3-1' | '3-2';
+
 export interface SubjectEntry {
   canonicalId: string;
   area: SubjectArea;
@@ -18,15 +20,13 @@ export interface SubjectEntry {
   isAdvanced?: boolean;
   /**
    * 2015 개정 1과목이 2022 개정 2과목으로 분할된 경우 true
-   * (예: 물리학Ⅱ -> 역학과 에너지 + 전자기와 양자)
-   * 엄격 판정 기준: 2022 학생이 1과목만 이수 시 50%(PARTIAL_EQUIVALENT), 2과목 모두 이수 시 100%(FULL_EQUIVALENT)
+   * 엄격 판정: 1과목=50%(PARTIAL_EQUIVALENT), 2과목 모두=100%(FULL_EQUIVALENT)
    */
   splitGroup?: boolean;
 }
 
 export interface GuidebookDoc {
   id: string;
-  /** File Search Store 내부 document 리소스명 (예: fileSearchStores/.../documents/...) */
   documentName: string;
   displayName: string;
   fileName: string;
@@ -48,28 +48,19 @@ export interface FileCitationItem {
 }
 
 export interface RequirementRule {
-  /** 표시용 원문 규칙 텍스트 (예: "물리학Ⅱ, 화학Ⅱ 중 1과목 이상" 또는 "미적분") */
   exactRuleText: string;
-  /** 후보 과목 목록 */
   subjects: string[];
-  /** 최소 이수 필요 과목 수 (기본값: subjects.length, 택1이면 1, 택2면 2) */
   minSelect: number;
-  /** 교과 영역 참고 */
   area?: string;
 }
 
 export interface UniversityMajorRequirement {
   universityName: string;
   departmentName: string;
-  /** 가이드북에 실제 근거가 존재하는지 여부 (환각 방지) */
   foundInGuide: boolean;
-  /** 핵심권장 과목 목록 (단일 과목 또는 택N 규칙 문자열) */
   coreRecommended: string[];
-  /** 권장 과목 목록 (단일 과목 또는 택N 규칙 문자열) */
   recommended: string[];
-  /** 원문 규정 문자열 */
   exactRuleText: string;
-  /** 출처 메모 (페이지/표 번호 등) */
   sourceNote?: string;
 }
 
@@ -82,6 +73,7 @@ export interface Stage1ExtractionResult {
   metadataFilter?: string;
   fromCache?: boolean;
   isDemoData?: boolean;
+  teacherVerified?: boolean;
   universities: UniversityMajorRequirement[];
   citations: FileCitationItem[];
   notes?: string;
@@ -90,7 +82,7 @@ export interface Stage1ExtractionResult {
 export interface StudentSubjectProfile {
   /** API 전송용 익명 코드 (Zero-PII: 예 S001) */
   anonId: string;
-  /** 교사 기기 로컬 전용 실명 (절대 API 전송 금지, 리포트/CSV 출력 시 로컬 재결합용) */
+  /** 교사 기기 로컬 전용 실명 (절대 API 전송 금지) */
   localDisplayName?: string;
   curriculum: CurriculumVersion;
   /** 1지망 희망 전공 */
@@ -101,6 +93,10 @@ export interface StudentSubjectProfile {
   completedSubjects: string[];
   /** 수강 예정 과목 목록 (정정 가능) */
   plannedSubjects?: string[];
+  /** 학교 특색·전문교과 커스텀 과목 목록 */
+  customSubjects?: string[];
+  /** 목표 대학 핀 필터 (비어 있으면 전체 대학 표시) */
+  pinnedUniversities?: string[];
   /** 교사 상담 메모 (로컬 전용) */
   counselorMemo?: string;
 }
@@ -123,15 +119,11 @@ export interface MatchedSubjectDetail {
 
 export interface RuleMatchEvaluation {
   rule: RequirementRule;
-  /** creditScore >= 1 (완전 충족) */
   matched: boolean;
-  /** 0 < creditScore < 1 (2022 분할 과목 1개만 이수 등 부분 충족) */
   partialMatched: boolean;
-  /** 0 ~ 1 정밀 충족 점수 (엄격 판정 적용) */
   creditScore: number;
   matchedSubjects: MatchedSubjectDetail[];
   missingCandidates: string[];
-  /** 분할 과목 중 추가로 이수해야 완전 동등이 되는 잔여 과목 */
   missingSplitSiblings: string[];
   remainingCount: number;
 }
@@ -148,14 +140,14 @@ export interface UniversityMatchResult {
   coreEvaluations: RuleMatchEvaluation[];
   recommendedEvaluations: RuleMatchEvaluation[];
   coreTotalCount: number;
-  coreMatchedCount: number; // 완전 충족 개수
-  coreEarnedCredits: number; // 부분 충족(0.5) 포함 합산 점수
-  coreFulfillmentRate: number; // 0 ~ 100 (완료+예정 기준, 엄격 판정)
-  completedOnlyCoreRate: number; // 0 ~ 100 (이수 완료 과목만 기준)
+  coreMatchedCount: number;
+  coreEarnedCredits: number;
+  coreFulfillmentRate: number;
+  completedOnlyCoreRate: number;
   recommendedTotalCount: number;
   recommendedMatchedCount: number;
-  recommendedFulfillmentRate: number; // 0 ~ 100
-  overallFulfillmentRate: number; // 0 ~ 100
+  recommendedFulfillmentRate: number;
+  overallFulfillmentRate: number;
   missingCoreSubjects: string[];
   partialCoreSubjects: string[];
   missingRecommendedSubjects: string[];
@@ -175,9 +167,7 @@ export interface LocalMatchSummary {
     equivalentNames2022: string[];
   }>;
   universityResults: UniversityMatchResult[];
-  /** 이수 완료 + 수강 예정 합산 핵심권장 평균 충족률 */
   averageCoreRate: number;
-  /** 이수 완료 과목만 기준 핵심권장 평균 충족률 */
   completedOnlyAverageCoreRate: number;
   averageOverallRate: number;
   topMissingCoreSubjects: Array<{
@@ -226,6 +216,39 @@ export interface ReportHeaderOptions {
   gradeClass: string;
   counselorName: string;
   includeSignatureLine: boolean;
+}
+
+export interface PrerequisiteWarning {
+  subject: string;
+  missingPrerequisites: string[];
+  severity: 'REQUIRED_SEQUENCE' | 'RECOMMENDED_SEQUENCE';
+  guidance: string;
+}
+
+export interface SetekBridgeSuggestion {
+  missingSubject: string;
+  anchorSubject: string;
+  topics: string[];
+  tip: string;
+}
+
+export interface SemesterRoadmapItem {
+  id: string;
+  subject: string;
+  priority: 'CRITICAL' | 'RECOMMENDED';
+  route: SupplementRoute;
+  semester: SemesterSlot;
+  targetUniversities: string[];
+}
+
+export interface GuidebookUniversityDiff {
+  universityName: string;
+  departmentName: string;
+  changeType: 'ADDED_UNIV' | 'REMOVED_UNIV' | 'MODIFIED' | 'UNCHANGED';
+  addedCore: string[];
+  removedCore: string[];
+  addedRecommended: string[];
+  removedRecommended: string[];
 }
 
 export interface FitDiagnosisReport {

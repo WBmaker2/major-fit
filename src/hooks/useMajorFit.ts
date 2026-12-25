@@ -19,6 +19,10 @@ import {
   getMajorFitHwpxFilename,
 } from '../services/export/majorFitHwpxBuilder';
 import {
+  buildStandaloneHtmlReport,
+  buildSummaryPngBlob,
+} from '../services/export/shareCardExporter';
+import {
   deleteRemoteStoreDocument,
   downloadCitationMediaAsUrl,
   ensureGuidebookStore,
@@ -34,6 +38,15 @@ import {
   runStage1ExtractRequirements,
   runStage2CodeExecutionPrescription,
 } from '../services/gemini/majorFitPipeline';
+import { validateSubjectPrerequisites } from '../services/matcher/prerequisiteValidator';
+import {
+  buildInitialSemesterRoadmap,
+  buildSetekBridgeSuggestions,
+} from '../services/matcher/setekBridgeService';
+import {
+  parseSchoolOfferedFromText,
+  parseSubjectsFromPastedText,
+} from '../services/matcher/smartSubjectParser';
 import {
   aggregateUnmetSubjectDemand,
   evaluateStudentMajorFit,
@@ -42,8 +55,11 @@ import {
   clearMajorCache,
   deleteDiagnosisReport,
   deleteStoredGuidebook,
+  deleteTeacherMajorOverride,
+  exportFullLocalBackupFromDb,
   exportSchoolCurriculumJson,
   getCachedMajorExtraction,
+  getTeacherMajorOverride,
   listCachedMajors,
   listDiagnosisReports,
   listStoredGuidebooks,
@@ -51,8 +67,10 @@ import {
   loadReportHeaderOptions,
   loadSchoolOfferedSubjects,
   loadStoreName,
+  parseFullLocalBackup,
   parseSchoolCurriculumJson,
   replaceStoredGuidebooks,
+  restoreFullLocalBackupToDb,
   saveApiKey,
   saveCachedMajorExtraction,
   saveDiagnosisReport,
@@ -60,6 +78,7 @@ import {
   saveSchoolOfferedSubjects,
   saveStoreName,
   saveStoredGuidebook,
+  saveTeacherMajorOverride,
 } from '../services/storage/majorFitDb';
 import type {
   ClassBatchDiagnosisItem,
@@ -70,11 +89,23 @@ import type {
   GuideYearFilter,
   MultiMajorComparisonItem,
   ReportHeaderOptions,
+  SemesterRoadmapItem,
+  SemesterSlot,
   Stage1ExtractionResult,
   StudentSubjectProfile,
+  UniversityMajorRequirement,
 } from '../types/majorFit';
 
 export type WorkspaceTab = 'matrix' | 'prescription' | 'classTable';
+
+function mergeCompletedAndCustom(profile: StudentSubjectProfile): string[] {
+  return Array.from(
+    new Set([
+      ...profile.completedSubjects,
+      ...(profile.customSubjects ?? []),
+    ]),
+  );
+}
 
 function buildInitialReport(
   profile: StudentSubjectProfile,
@@ -85,7 +116,7 @@ function buildInitialReport(
     studentAnonId: profile.anonId,
     targetMajor: profile.targetMajor,
     curriculum: profile.curriculum,
-    studentSubjects: profile.completedSubjects,
+    studentSubjects: mergeCompletedAndCustom(profile),
     plannedSubjects: profile.plannedSubjects ?? [],
     requirements: stage1.universities,
     schoolOfferedSubjects,
@@ -144,7 +175,26 @@ export function useMajorFit() {
     ),
   );
 
-  // 전공별 Stage1 메모리 맵 (학급 일괄 ZIP 및 복수 전공 What-If 실시간 비교용)
+  // 4학기 수강 로드맵 상태 (처방이 바뀌면 자동 재초기화, 교사가 학기 재배치 가능)
+  const [semesterRoadmap, setSemesterRoadmap] = useState<SemesterRoadmapItem[]>(
+    () => buildInitialSemesterRoadmap(report.stage2.prescriptions),
+  );
+
+  useEffect(() => {
+    setSemesterRoadmap(buildInitialSemesterRoadmap(report.stage2.prescriptions));
+  }, [report.id, report.stage2.prescriptions]);
+
+  const moveRoadmapItemSemester = useCallback(
+    (id: string, nextSemester: SemesterSlot) => {
+      setSemesterRoadmap((prev) =>
+        prev.map((item) =>
+          item.id === id ? { ...item, semester: nextSemester } : item,
+        ),
+      );
+    },
+    [],
+  );
+
   const stage1MapRef = useRef<Map<string, Stage1ExtractionResult>>(new Map());
   const [stage1Version, setStage1Version] = useState(0);
 
@@ -155,6 +205,7 @@ export function useMajorFit() {
   const [isSyncingStore, setIsSyncingStore] = useState(false);
   const [isDiagnosing, setIsDiagnosing] = useState(false);
   const [isBatchRunning, setIsBatchRunning] = useState(false);
+  const [isExportingPng, setIsExportingPng] = useState(false);
   const [batchZipProgress, setBatchZipProgress] = useState<{
     current: number;
     total: number;
@@ -177,6 +228,35 @@ export function useMajorFit() {
 
   const isLiveMode = Boolean(apiKey.trim() && storeName && guidebooks.length > 0);
   const hasApiKey = Boolean(apiKey.trim());
+
+  // 실시간 선수과목 위계 검증 (학생 과목 선택 즉시 반영)
+  const prerequisiteWarnings = useMemo(
+    () =>
+      validateSubjectPrerequisites({
+        curriculum: student.curriculum,
+        completedSubjects: mergeCompletedAndCustom(student),
+        plannedSubjects: student.plannedSubjects ?? [],
+      }),
+    [
+      student.curriculum,
+      student.completedSubjects,
+      student.customSubjects,
+      student.plannedSubjects,
+    ],
+  );
+
+  // 실시간 미이수 과목 -> 교내 유사 과목 세특 탐구 브릿지
+  const setekBridges = useMemo(
+    () =>
+      buildSetekBridgeSuggestions({
+        localMatch: report.localMatch,
+        studentSubjects: [
+          ...mergeCompletedAndCustom(report.student),
+          ...(report.student.plannedSubjects ?? []),
+        ],
+      }),
+    [report.localMatch, report.student],
+  );
 
   // 초기 IndexedDB 로드
   useEffect(() => {
@@ -201,7 +281,6 @@ export function useMajorFit() {
     };
   }, [storeName]);
 
-  // API 키 + Store가 있으면 원격 용량 조회
   useEffect(() => {
     if (!apiKey.trim() || !storeName) {
       setStoreQuota(null);
@@ -212,9 +291,7 @@ export function useMajorFit() {
       .then((quota) => {
         if (!cancelled) setStoreQuota(quota);
       })
-      .catch(() => {
-        // 네트워크/키 오류 시 로컬 합산 표시로 폴백
-      });
+      .catch(() => undefined);
     return () => {
       cancelled = true;
     };
@@ -247,11 +324,8 @@ export function useMajorFit() {
 
   const updateSchoolOffered = useCallback(
     (curriculum: CurriculumVersion, subjects: string[]) => {
-      if (curriculum === '2015') {
-        setSchoolOffered2015(subjects);
-      } else {
-        setSchoolOffered2022(subjects);
-      }
+      if (curriculum === '2015') setSchoolOffered2015(subjects);
+      else setSchoolOffered2022(subjects);
       saveSchoolOfferedSubjects(curriculum, subjects);
     },
     [],
@@ -262,7 +336,67 @@ export function useMajorFit() {
     saveReportHeaderOptions(next);
   }, []);
 
-  // 원격 File Search Store 동기화 (다른 기기/브라우저에서 기존 Store 재연결 지원)
+  // Smart Paste (NEIS/엑셀 복사 텍스트 -> 학생 과목 자동 체크, Zero-PII)
+  const applySmartPasteSubjects = useCallback(
+    (rawText: string, track: 'completed' | 'planned') => {
+      const parsed = parseSubjectsFromPastedText(rawText, student.curriculum);
+      if (parsed.matchedSubjects.length === 0) {
+        setErrorMessage(
+          '붙여넣은 텍스트에서 인식된 선택과목이 없습니다. 과목명 표기를 확인해 주세요.',
+        );
+        return parsed;
+      }
+      setErrorMessage('');
+      setStudent((prev) => {
+        if (track === 'completed') {
+          const merged = Array.from(
+            new Set([...prev.completedSubjects, ...parsed.matchedSubjects]),
+          );
+          const nextPlanned = (prev.plannedSubjects ?? []).filter(
+            (s) => !merged.includes(s),
+          );
+          return { ...prev, completedSubjects: merged, plannedSubjects: nextPlanned };
+        }
+        const compSet = new Set(prev.completedSubjects);
+        const addable = parsed.matchedSubjects.filter((s) => !compSet.has(s));
+        return {
+          ...prev,
+          plannedSubjects: Array.from(
+            new Set([...(prev.plannedSubjects ?? []), ...addable]),
+          ),
+        };
+      });
+      setStatusMessage(
+        `Smart Paste: ${parsed.matchedSubjects.length}개 과목을 "${track === 'completed' ? '이수 완료' : '수강 예정'}"에 자동 반영했습니다.${
+          parsed.sanitizedPiiStripped
+            ? ` (비과목 토큰 ${parsed.unrecognizedTokensCount}개 즉시 폐기 — Zero-PII 유지)`
+            : ''
+        }`,
+      );
+      return parsed;
+    },
+    [student.curriculum],
+  );
+
+  // 학교 교육과정 편제표 붙여넣기 -> 개설 과목 자동 체크
+  const applySchoolOfferedPaste = useCallback(
+    (rawText: string, curriculum: CurriculumVersion) => {
+      const parsed = parseSchoolOfferedFromText(rawText, curriculum);
+      if (parsed.matchedSubjects.length === 0) {
+        setErrorMessage('편제표 텍스트에서 인식된 개설 과목이 없습니다.');
+        return parsed;
+      }
+      setErrorMessage('');
+      updateSchoolOffered(curriculum, parsed.matchedSubjects);
+      setStatusMessage(
+        `${curriculum} 개정 우리 학교 개설 과목 ${parsed.matchedSubjects.length}개를 편제표에서 자동 반영했습니다.`,
+      );
+      return parsed;
+    },
+    [updateSchoolOffered],
+  );
+
+  // 원격 File Search Store 동기화
   const syncRemoteStore = useCallback(
     async (overrideStoreName?: string) => {
       setErrorMessage('');
@@ -274,7 +408,9 @@ export function useMajorFit() {
       }
       const targetStore = (overrideStoreName ?? storeName).trim();
       if (!targetStore) {
-        setErrorMessage('연결할 File Search Store ID가 없습니다. PDF를 먼저 업로드하거나 Store ID를 입력해 주세요.');
+        setErrorMessage(
+          '연결할 File Search Store ID가 없습니다. PDF를 먼저 업로드하거나 Store ID를 입력해 주세요.',
+        );
         return;
       }
 
@@ -330,7 +466,6 @@ export function useMajorFit() {
     [apiKey, storeName, guidebooks],
   );
 
-  // 가이드북 PDF 업로드 & File Search Store 색인
   const uploadGuidebook = useCallback(
     async (file: File, meta: { displayName: string; year: number; issuer: string }) => {
       setErrorMessage('');
@@ -410,21 +545,48 @@ export function useMajorFit() {
   }, []);
 
   /**
-   * 전공 기준 추출 (IndexedDB 캐시 우선 → 미스 시 Stage 1 file_search 단독 + metadata_filter)
+   * 전공 기준 확보:
+   * 1) 교사 검증 오버라이드(IndexedDB) 우선 적용 (forceRefresh가 아닐 때)
+   * 2) IndexedDB 캐시 → Stage 1 file_search 단독 + metadata_filter
+   * 3) API 미연결 시 15개 계열 샘플 데이터
    */
   const resolveStage1ForMajor = useCallback(
     async (
       targetMajor: string,
       forceRefresh = false,
+      overrideFilter?: string,
     ): Promise<Stage1ExtractionResult> => {
       const normalizedKey = targetMajor.trim();
+      const effectiveFilter = overrideFilter !== undefined ? overrideFilter : metadataFilter;
+
+      if (!forceRefresh && overrideFilter === undefined) {
+        const override = await getTeacherMajorOverride(storeName, normalizedKey).catch(
+          () => null,
+        );
+        if (override) {
+          const base = findDemoStage1ForMajor(normalizedKey);
+          const merged: Stage1ExtractionResult = {
+            targetMajor: normalizedKey,
+            guidebookStoreName: storeName || 'teacher-verified-override',
+            extractedAt: override.updatedAt,
+            teacherVerified: true,
+            isDemoData: false,
+            universities: override.universities,
+            citations: base.citations,
+            notes: override.note || '교사 검증·수동 확정된 대학 기준이 적용되었습니다.',
+          };
+          stage1MapRef.current.set(normalizedKey, merged);
+          setStage1Version((v) => v + 1);
+          return merged;
+        }
+      }
 
       if (apiKey.trim() && storeName && guidebooks.length > 0) {
         if (!forceRefresh) {
           const cached = await getCachedMajorExtraction(
             storeName,
             normalizedKey,
-            metadataFilter,
+            effectiveFilter,
           );
           if (cached) {
             stage1MapRef.current.set(normalizedKey, cached);
@@ -440,7 +602,7 @@ export function useMajorFit() {
           apiKey,
           guidebookStoreName: storeName,
           targetMajor: normalizedKey,
-          metadataFilter,
+          metadataFilter: effectiveFilter,
           onStatus: (msg) => setStatusMessage(msg),
         });
         await saveCachedMajorExtraction(storeName, fresh);
@@ -458,9 +620,7 @@ export function useMajorFit() {
     [apiKey, storeName, guidebooks.length, metadataFilter],
   );
 
-  /**
-   * 단건 학생 진학 적합성 진단 실행 (2단계 분리 파이프라인 + 복수 전공 기준 캐싱)
-   */
+  // 단건 진단 실행
   const runDiagnosis = useCallback(
     async (options?: {
       forceRefreshStage1?: boolean;
@@ -479,32 +639,38 @@ export function useMajorFit() {
       setIsDiagnosing(true);
 
       try {
-        // 1. Stage 1: 1지망 가이드북 기준 확보 (캐시 또는 File Search 단독 + 연도 필터)
         const stage1 = await resolveStage1ForMajor(
           targetProfile.targetMajor,
           Boolean(options?.forceRefreshStage1),
         );
 
-        // 2·3지망 기준도 캐시/추출 확보 (비교 패널 정확도 보장)
         for (const secMajor of targetProfile.secondaryMajors ?? []) {
           if (secMajor.trim() && secMajor.trim() !== targetProfile.targetMajor.trim()) {
             await resolveStage1ForMajor(secMajor.trim(), false).catch(() => undefined);
           }
         }
 
-        // 2. 로컬 결정론적 정규화 & 엄격 대조 (완료 + 예정 분리 계산)
+        // 목표 대학 핀 필터 적용 (선택된 경우)
+        const pinned = targetProfile.pinnedUniversities ?? [];
+        const filteredRequirements =
+          pinned.length > 0
+            ? stage1.universities.filter((u) => pinned.includes(u.universityName))
+            : stage1.universities;
+
         setStatusMessage('2015↔2022 개정 분할 과목 엄격 대조 및 충족률 산출 중...');
         const localMatch = evaluateStudentMajorFit({
           studentAnonId: targetProfile.anonId || 'S001',
           targetMajor: targetProfile.targetMajor,
           curriculum: targetProfile.curriculum,
-          studentSubjects: targetProfile.completedSubjects,
+          studentSubjects: mergeCompletedAndCustom(targetProfile),
           plannedSubjects: targetProfile.plannedSubjects ?? [],
-          requirements: stage1.universities,
+          requirements:
+            filteredRequirements.length > 0
+              ? filteredRequirements
+              : stage1.universities,
           schoolOfferedSubjects: targetSchoolOffered,
         });
 
-        // 3. Stage 2: API 키 연결 시 Python code_execution 단독 호출, 미연결 시 로컬 처방
         let stage2 = buildDeterministicPrescription(localMatch);
         if (apiKey.trim()) {
           try {
@@ -533,7 +699,9 @@ export function useMajorFit() {
             ...targetProfile,
             completedSubjects: [...targetProfile.completedSubjects],
             plannedSubjects: [...(targetProfile.plannedSubjects ?? [])],
+            customSubjects: [...(targetProfile.customSubjects ?? [])],
             secondaryMajors: [...(targetProfile.secondaryMajors ?? [])],
+            pinnedUniversities: [...(targetProfile.pinnedUniversities ?? [])],
           },
           schoolOfferedSubjects: [...targetSchoolOffered],
           stage1,
@@ -545,9 +713,11 @@ export function useMajorFit() {
         await saveDiagnosisReport(nextReport).catch(() => undefined);
         setRecentReports(await listDiagnosisReports().catch(() => []));
         setStatusMessage(
-          stage1.isDemoData
-            ? `"${targetProfile.targetMajor}" 체험 샘플 기준 진단 완료 (2022 분할과목 엄격 판정 적용)`
-            : `"${targetProfile.targetMajor}" 공식 가이드북 근거 대조 완료`,
+          stage1.teacherVerified
+            ? `"${targetProfile.targetMajor}" 교사 검증 확정 기준 대조 완료`
+            : stage1.isDemoData
+              ? `"${targetProfile.targetMajor}" 체험 샘플 기준 진단 완료 (2022 분할과목 엄격 판정)`
+              : `"${targetProfile.targetMajor}" 공식 가이드북 근거 대조 완료`,
         );
       } catch (err) {
         setErrorMessage(
@@ -560,15 +730,53 @@ export function useMajorFit() {
     [student, schoolOffered2015, schoolOffered2022, resolveStage1ForMajor, apiKey],
   );
 
-  /**
-   * 복수 희망 전공(1~3지망) 실시간 비교 & What-If 시뮬레이션 데이터
-   * 학생의 완료/예정 과목 체크가 바뀔 때마다 즉시 재계산됩니다.
-   */
+  // 교사 검증 오버라이드 저장 & 즉시 재적용
+  const saveGuidebookOverride = useCallback(
+    async (universities: UniversityMajorRequirement[], note?: string) => {
+      const targetMajor = report.stage1.targetMajor || student.targetMajor;
+      await saveTeacherMajorOverride({
+        storeName,
+        targetMajor,
+        universities,
+        note,
+      });
+      stage1MapRef.current.delete(targetMajor.trim());
+      setStage1Version((v) => v + 1);
+      await runDiagnosis({ forceRefreshStage1: false });
+      setStatusMessage(`"${targetMajor}" 교사 검증 기준을 저장하고 즉시 반영했습니다.`);
+    },
+    [report.stage1.targetMajor, student.targetMajor, storeName, runDiagnosis],
+  );
+
+  const resetGuidebookOverride = useCallback(async () => {
+    const targetMajor = report.stage1.targetMajor || student.targetMajor;
+    await deleteTeacherMajorOverride(storeName, targetMajor);
+    stage1MapRef.current.delete(targetMajor.trim());
+    setStage1Version((v) => v + 1);
+    await runDiagnosis({ forceRefreshStage1: false });
+    setStatusMessage(`"${targetMajor}" 교사 수동 보정을 해제하고 원본 기준으로 복원했습니다.`);
+  }, [report.stage1.targetMajor, student.targetMajor, storeName, runDiagnosis]);
+
+  // 목표 대학 핀 토글
+  const togglePinnedUniversity = useCallback((universityName: string) => {
+    setStudent((prev) => {
+      const current = prev.pinnedUniversities ?? [];
+      const next = current.includes(universityName)
+        ? current.filter((u) => u !== universityName)
+        : [...current, universityName];
+      return { ...prev, pinnedUniversities: next };
+    });
+  }, []);
+
+  const clearPinnedUniversities = useCallback(() => {
+    setStudent((prev) => ({ ...prev, pinnedUniversities: [] }));
+  }, []);
+
+  // 복수 희망 전공(1~3지망) 실시간 What-If 비교
   const multiMajorComparison = useMemo<{
     items: MultiMajorComparisonItem[];
     sharedCoreSubjects: Array<{ subject: string; majorCount: number }>;
   }>(() => {
-    // stage1Version을 의존성에 포함해 새 Stage1 로드 시 재계산
     void stage1Version;
     const majors = Array.from(
       new Set(
@@ -590,7 +798,7 @@ export function useMajorFit() {
         studentAnonId: student.anonId || 'S001',
         targetMajor: major,
         curriculum: student.curriculum,
-        studentSubjects: student.completedSubjects,
+        studentSubjects: mergeCompletedAndCustom(student),
         plannedSubjects: student.plannedSubjects ?? [],
         requirements: stage1.universities,
         schoolOfferedSubjects: activeSchoolOffered,
@@ -626,18 +834,13 @@ export function useMajorFit() {
 
     return { items, sharedCoreSubjects };
   }, [
-    student.anonId,
-    student.curriculum,
-    student.targetMajor,
-    student.secondaryMajors,
-    student.completedSubjects,
-    student.plannedSubjects,
+    student,
     activeSchoolOffered,
     report.stage1,
     stage1Version,
   ]);
 
-  // 학급 일괄 진단 (전공당 Stage 1 1회만 호출 후 캐시 재사용)
+  // 학급 일괄 진단
   const runClassBatchDiagnosis = useCallback(
     async (rowsOverride?: ClassBatchRow[]) => {
       const targetRows = rowsOverride ?? classRows;
@@ -715,7 +918,6 @@ export function useMajorFit() {
     [classRows, resolveStage1ForMajor, schoolOffered2015, schoolOffered2022],
   );
 
-  // 초기 진입 시 샘플 학급 결과 준비
   useEffect(() => {
     if (classResults.length === 0 && classRows.length > 0) {
       const evaluated: ClassBatchDiagnosisItem[] = classRows.map((row) => {
@@ -756,7 +958,6 @@ export function useMajorFit() {
     }
   }, [classResults.length, classRows, schoolOffered2015, schoolOffered2022]);
 
-  // 학급 미개설/누락 과목 수요 집계
   const unmetDemands = useMemo(
     () => aggregateUnmetSubjectDemand(classResults),
     [classResults],
@@ -809,6 +1010,7 @@ export function useMajorFit() {
     [apiKey, mediaPreviews],
   );
 
+  // 출력 엔진들 (HWPX / 단일 HTML / 고해상도 PNG 카드 / CSV / 일괄 ZIP)
   const downloadHwpxReport = useCallback(async () => {
     const blob = await buildMajorFitHwpxBlob(report, {
       includeLocalName: includeLocalNameInExport,
@@ -818,6 +1020,59 @@ export function useMajorFit() {
     triggerBrowserDownload(blob, filename);
     setStatusMessage(`1페이지 상담 리포트("${filename}")를 내려받았습니다.`);
   }, [report, includeLocalNameInExport, reportHeaderOptions]);
+
+  const downloadStandaloneHtml = useCallback(() => {
+    const html = buildStandaloneHtmlReport({
+      report,
+      includeLocalName: includeLocalNameInExport,
+      headerOptions: reportHeaderOptions,
+      roadmap: semesterRoadmap,
+      setekBridges,
+    });
+    const safeMajor = report.student.targetMajor.replace(/[\\/:*?"<>|\s]+/g, '_');
+    const filename = `MajorFit_${report.student.anonId}_${safeMajor}_상담리포트.html`;
+    triggerBrowserDownload(
+      new Blob([html], { type: 'text/html;charset=utf-8;' }),
+      filename,
+    );
+    setStatusMessage(`오프라인 단일 HTML 리포트("${filename}")를 내려받았습니다.`);
+  }, [
+    report,
+    includeLocalNameInExport,
+    reportHeaderOptions,
+    semesterRoadmap,
+    setekBridges,
+  ]);
+
+  const downloadSummaryPng = useCallback(async () => {
+    setErrorMessage('');
+    setIsExportingPng(true);
+    try {
+      const pngBlob = await buildSummaryPngBlob({
+        report,
+        includeLocalName: includeLocalNameInExport,
+        headerOptions: reportHeaderOptions,
+        roadmap: semesterRoadmap,
+        setekBridges,
+      });
+      const safeMajor = report.student.targetMajor.replace(/[\\/:*?"<>|\s]+/g, '_');
+      const filename = `MajorFit_${report.student.anonId}_${safeMajor}_요약카드.png`;
+      triggerBrowserDownload(pngBlob, filename);
+      setStatusMessage(`학부모·학생 공유용 PNG 요약 카드("${filename}")를 내려받았습니다.`);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'PNG 요약 카드 생성 중 오류가 발생했습니다.',
+      );
+    } finally {
+      setIsExportingPng(false);
+    }
+  }, [
+    report,
+    includeLocalNameInExport,
+    reportHeaderOptions,
+    semesterRoadmap,
+    setekBridges,
+  ]);
 
   const downloadClassCsv = useCallback(() => {
     const csv = buildClassCounselSummaryCsv(classResults, includeLocalNameInExport);
@@ -882,6 +1137,7 @@ export function useMajorFit() {
         targetMajor: item.row.targetMajor,
         completedSubjects: [...item.row.subjects],
         plannedSubjects: [...(item.row.plannedSubjects ?? [])],
+        customSubjects: [],
       };
       setStudent(profile);
       setActiveTab('matrix');
@@ -890,7 +1146,6 @@ export function useMajorFit() {
     [runDiagnosis],
   );
 
-  // 상담 이력 선택 & 삭제
   const selectReportFromHistory = useCallback((hist: FitDiagnosisReport) => {
     setReport(hist);
     setStudent({ ...hist.student });
@@ -919,7 +1174,7 @@ export function useMajorFit() {
       new Blob([json], { type: 'application/json;charset=utf-8;' }),
       `MajorFit_${safeSchool}_개설과목표.json`,
     );
-    setStatusMessage('학교 개설 과목표 JSON 파일을 내보냈습니다. 학년 교사들과 공유하세요.');
+    setStatusMessage('학교 개설 과목표 JSON 파일을 내보냈습니다.');
   }, [reportHeaderOptions.schoolName, schoolOffered2015, schoolOffered2022]);
 
   const importSchoolCurriculumFile = useCallback(async (file: File) => {
@@ -939,11 +1194,59 @@ export function useMajorFit() {
         });
       }
       setStatusMessage(
-        `${bundle.schoolName ? `"${bundle.schoolName}" ` : ''}학교 개설 과목표를 불러왔습니다. (2015: ${bundle.offered2015.length}과목, 2022: ${bundle.offered2022.length}과목)`,
+        `${bundle.schoolName ? `"${bundle.schoolName}" ` : ''}학교 개설 과목표를 불러왔습니다.`,
       );
     } catch (err) {
       setErrorMessage(
         err instanceof Error ? err.message : '학교 개설 과목표 JSON 불러오기에 실패했습니다.',
+      );
+    }
+  }, []);
+
+  // 전체 로컬 데이터 백업 / 복원 (API 키 미포함)
+  const exportFullBackupFile = useCallback(async () => {
+    const json = await exportFullLocalBackupFromDb({
+      storeName,
+      schoolOffered2015,
+      schoolOffered2022,
+      reportHeaderOptions,
+    });
+    triggerBrowserDownload(
+      new Blob([json], { type: 'application/json;charset=utf-8;' }),
+      `MajorFit_전체백업_${new Date().toISOString().slice(0, 10)}.json`,
+    );
+    setStatusMessage('전체 상담 이력·교사 검증 기준·학교 설정 백업 JSON을 내려받았습니다. (API 키 제외)');
+  }, [storeName, schoolOffered2015, schoolOffered2022, reportHeaderOptions]);
+
+  const importFullBackupFile = useCallback(async (file: File) => {
+    setErrorMessage('');
+    try {
+      const text = await file.text();
+      const bundle = parseFullLocalBackup(text);
+      await restoreFullLocalBackupToDb(bundle);
+
+      setSchoolOffered2015(bundle.schoolOffered2015);
+      setSchoolOffered2022(bundle.schoolOffered2022);
+      saveSchoolOfferedSubjects('2015', bundle.schoolOffered2015);
+      saveSchoolOfferedSubjects('2022', bundle.schoolOffered2022);
+      setReportHeaderOptionsState(bundle.reportHeaderOptions);
+      saveReportHeaderOptions(bundle.reportHeaderOptions);
+
+      if (bundle.storeName) {
+        setStoreNameState(bundle.storeName);
+        saveStoreName(bundle.storeName);
+      }
+
+      setGuidebooks(await listStoredGuidebooks());
+      setRecentReports(await listDiagnosisReports());
+      stage1MapRef.current.clear();
+      setStage1Version((v) => v + 1);
+      setStatusMessage(
+        `전체 백업 복원 완료: 가이드북 ${bundle.guidebooks.length}건, 교사 검증 기준 ${bundle.overrides.length}건, 상담 이력 ${bundle.reports.length}건`,
+      );
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : '백업 파일 복원 중 오류가 발생했습니다.',
       );
     }
   }, []);
@@ -971,6 +1274,10 @@ export function useMajorFit() {
     includeLocalNameInExport,
     setIncludeLocalNameInExport,
     report,
+    prerequisiteWarnings,
+    setekBridges,
+    semesterRoadmap,
+    moveRoadmapItemSemester,
     multiMajorComparison,
     classRows,
     classResults,
@@ -979,6 +1286,7 @@ export function useMajorFit() {
     isSyncingStore,
     isDiagnosing,
     isBatchRunning,
+    isExportingPng,
     batchZipProgress,
     statusMessage,
     errorMessage,
@@ -987,15 +1295,23 @@ export function useMajorFit() {
     loadingMediaId,
     updateApiKey,
     updateSchoolOffered,
+    applySmartPasteSubjects,
+    applySchoolOfferedPaste,
     syncRemoteStore,
     uploadGuidebook,
     removeGuidebook,
     resetMajorCache,
     runDiagnosis,
+    saveGuidebookOverride,
+    resetGuidebookOverride,
+    togglePinnedUniversity,
+    clearPinnedUniversities,
     runClassBatchDiagnosis,
     importClassCsvFile,
     loadCitationMedia,
     downloadHwpxReport,
+    downloadStandaloneHtml,
+    downloadSummaryPng,
     downloadClassCsv,
     downloadUnmetDemandCsv,
     downloadBatchHwpxZip,
@@ -1004,5 +1320,7 @@ export function useMajorFit() {
     removeReportFromHistory,
     exportSchoolCurriculumFile,
     importSchoolCurriculumFile,
+    exportFullBackupFile,
+    importFullBackupFile,
   };
 }
