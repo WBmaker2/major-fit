@@ -1,11 +1,12 @@
 import type { CurriculumVersion, SubjectArea, SubjectEntry } from '../types/majorFit';
 
 /**
- * 2015 개정 교육과정 ↔ 2022 개정 교육과정 고교 선택과목 동등성·정규화 사전
- * - 서울대·경희대·고려대·연세대·성균관대·중앙대 등 주요 대학 전공 연계 교과이수 과목 안내서 기준
+ * 2015 개정 교육과정 ↔ 2022 개정 교육과정 고교 선택과목 동등성·정규화 사전 (확장판 60+ 과목)
+ * - 1:2 분할 과목(splitGroup: true): 물리학Ⅱ, 화학Ⅱ, 생명과학Ⅱ, 지구과학Ⅱ, 정치와 법
+ *   → 엄격 판정 시 2022 개정 2과목 중 1과목만 이수하면 50% 부분 충족, 2과목 모두 이수 시 100% 완전 충족
  */
 export const SUBJECT_EQUIVALENCE_MAP: SubjectEntry[] = [
-  // 수학
+  // ── 수학 (12) ──
   {
     canonicalId: 'math_1',
     area: '수학',
@@ -60,15 +61,45 @@ export const SUBJECT_EQUIVALENCE_MAP: SubjectEntry[] = [
     isAdvanced: true,
   },
   {
+    canonicalId: 'math_inquiry',
+    area: '수학',
+    name2015: '수학과제 탐구',
+    names2022: ['수학과제 탐구'],
+    aliases: ['수학과제탐구', '수탐'],
+    isAdvanced: true,
+  },
+  {
+    canonicalId: 'job_math',
+    area: '수학',
+    name2015: '실용 수학',
+    names2022: ['직무 수학'],
+    aliases: ['실용수학', '직무수학'],
+  },
+  {
+    canonicalId: 'math_culture',
+    area: '수학',
+    name2015: '수학과 문화',
+    names2022: ['수학과 문화'],
+    aliases: ['수학과문화'],
+  },
+  {
     canonicalId: 'adv_math',
     area: '수학',
     name2015: '심화 수학Ⅰ',
     names2022: ['심화 수학'],
-    aliases: ['심화수학', '심화수학1', '심화수학2', '심화 수학Ⅱ', '고급 수학', '고급 대수', '고급 미적분'],
+    aliases: ['심화수학', '심화수학1', '심화수학2', '심화 수학Ⅱ', '고급 수학'],
+    isAdvanced: true,
+  },
+  {
+    canonicalId: 'adv_algebra_calc',
+    area: '수학',
+    name2015: '고급 수학Ⅰ',
+    names2022: ['고급 대수', '고급 미적분'],
+    aliases: ['고급수학', '고급수학1', '고급대수', '고급미적분', '고급 기하'],
     isAdvanced: true,
   },
 
-  // 과학
+  // ── 과학 (13) ──
   {
     canonicalId: 'physics_1',
     area: '과학',
@@ -81,16 +112,9 @@ export const SUBJECT_EQUIVALENCE_MAP: SubjectEntry[] = [
     area: '과학',
     name2015: '물리학Ⅱ',
     names2022: ['역학과 에너지', '전자기와 양자'],
-    aliases: [
-      '물리2',
-      '물리학2',
-      '물리학II',
-      '물리Ⅱ',
-      '역학과에너지',
-      '전자기와양자',
-      '고급 물리학',
-    ],
+    aliases: ['물리2', '물리학2', '물리학II', '물리Ⅱ', '역학과에너지', '전자기와양자'],
     isAdvanced: true,
+    splitGroup: true,
   },
   {
     canonicalId: 'chemistry_1',
@@ -104,15 +128,9 @@ export const SUBJECT_EQUIVALENCE_MAP: SubjectEntry[] = [
     area: '과학',
     name2015: '화학Ⅱ',
     names2022: ['물질과 에너지', '화학 반응의 세계'],
-    aliases: [
-      '화학2',
-      '화학II',
-      '화학 Ⅱ',
-      '물질과에너지',
-      '화학반응의세계',
-      '고급 화학',
-    ],
+    aliases: ['화학2', '화학II', '화학 Ⅱ', '물질과에너지', '화학반응의세계'],
     isAdvanced: true,
+    splitGroup: true,
   },
   {
     canonicalId: 'biology_1',
@@ -126,16 +144,9 @@ export const SUBJECT_EQUIVALENCE_MAP: SubjectEntry[] = [
     area: '과학',
     name2015: '생명과학Ⅱ',
     names2022: ['세포와 물질대사', '생물의 유전'],
-    aliases: [
-      '생명2',
-      '생명과학2',
-      '생명과학II',
-      '생과2',
-      '세포와물질대사',
-      '생물의유전',
-      '고급 생명과학',
-    ],
+    aliases: ['생명2', '생명과학2', '생명과학II', '생과2', '세포와물질대사', '생물의유전'],
     isAdvanced: true,
+    splitGroup: true,
   },
   {
     canonicalId: 'earth_1',
@@ -158,12 +169,49 @@ export const SUBJECT_EQUIVALENCE_MAP: SubjectEntry[] = [
       '지구 시스템 과학',
       '행성우주과학',
       '행성 우주 과학',
-      '고급 지구과학',
     ],
+    isAdvanced: true,
+    splitGroup: true,
+  },
+  {
+    canonicalId: 'fusion_science',
+    area: '과학',
+    name2015: '융합과학',
+    names2022: ['융합과학 탐구'],
+    aliases: ['융합과학탐구'],
+  },
+  {
+    canonicalId: 'climate_env',
+    area: '과학',
+    name2015: '생활과 과학',
+    names2022: ['기후변화와 환경생태'],
+    aliases: ['생활과과학', '기후변화와환경생태'],
+  },
+  {
+    canonicalId: 'science_history',
+    area: '과학',
+    name2015: '과학사',
+    names2022: ['과학의 역사와 문화'],
+    aliases: ['과학의역사와문화'],
+  },
+  {
+    canonicalId: 'adv_physics',
+    area: '과학',
+    name2015: '고급 물리학',
+    names2022: ['고급 물리학'],
+    aliases: ['고급물리학', '물리학 실험'],
+    isAdvanced: true,
+  },
+  {
+    canonicalId: 'adv_chemistry_bio',
+    area: '과학',
+    name2015: '고급 화학',
+    names2022: ['고급 화학', '고급 생명과학'],
+    aliases: ['고급화학', '고급생명과학', '화학 실험', '생명과학 실험'],
     isAdvanced: true,
   },
 
-  // 정보·공학
+  // ── 정보·공학 (8) ──
   {
     canonicalId: 'informatics',
     area: '정보·공학',
@@ -196,15 +244,37 @@ export const SUBJECT_EQUIVALENCE_MAP: SubjectEntry[] = [
     isAdvanced: true,
   },
   {
+    canonicalId: 'algo_prog',
+    area: '정보·공학',
+    name2015: '프로그래밍',
+    names2022: ['알고리즘과 프로그래밍'],
+    aliases: ['알고리즘과프로그래밍', '정보과제 연구'],
+    isAdvanced: true,
+  },
+  {
     canonicalId: 'engineering_general',
     area: '정보·공학',
     name2015: '공학 일반',
-    names2022: ['공학 일반'],
-    aliases: ['공학일반', '로봇과 공학세계'],
+    names2022: ['로봇과 공학세계'],
+    aliases: ['공학일반', '로봇과공학세계', '창의 경영'],
     isAdvanced: true,
   },
+  {
+    canonicalId: 'smart_tech',
+    area: '정보·공학',
+    name2015: '지식 재산 일반',
+    names2022: ['지식 재산 일반'],
+    aliases: ['지식재산일반', '발명과 특허'],
+  },
+  {
+    canonicalId: 'bio_agri_tech',
+    area: '정보·공학',
+    name2015: '농업 생명 과학',
+    names2022: ['생태와 환경'],
+    aliases: ['농업생명과학', '생태와환경', '환경'],
+  },
 
-  // 사회
+  // ── 사회 (14) ──
   {
     canonicalId: 'economics',
     area: '사회',
@@ -213,11 +283,19 @@ export const SUBJECT_EQUIVALENCE_MAP: SubjectEntry[] = [
     aliases: ['경제학', '국제 경제'],
   },
   {
+    canonicalId: 'finance_econ',
+    area: '사회',
+    name2015: '실용 경제',
+    names2022: ['금융과 경제생활'],
+    aliases: ['실용경제', '금융과경제생활'],
+  },
+  {
     canonicalId: 'politics_law',
     area: '사회',
     name2015: '정치와 법',
     names2022: ['정치', '법과 사회'],
     aliases: ['정치와법', '정법', '정치', '법과사회'],
+    splitGroup: true,
   },
   {
     canonicalId: 'society_culture',
@@ -241,6 +319,14 @@ export const SUBJECT_EQUIVALENCE_MAP: SubjectEntry[] = [
     aliases: ['윤리와사상', '윤사'],
   },
   {
+    canonicalId: 'ethics_inquiry',
+    area: '사회',
+    name2015: '고전과 윤리',
+    names2022: ['윤리문제 탐구'],
+    aliases: ['고전과윤리', '윤리문제탐구', '인문학과 윤리'],
+    isAdvanced: true,
+  },
+  {
     canonicalId: 'world_geo',
     area: '사회',
     name2015: '세계지리',
@@ -253,6 +339,14 @@ export const SUBJECT_EQUIVALENCE_MAP: SubjectEntry[] = [
     name2015: '한국지리',
     names2022: ['한국지리 탐구'],
     aliases: ['한국 지리', '한국지리탐구'],
+  },
+  {
+    canonicalId: 'urban_geo',
+    area: '사회',
+    name2015: '여행지리',
+    names2022: ['도시의 미래 탐구'],
+    aliases: ['여행지리', '도시의미래탐구'],
+    isAdvanced: true,
   },
   {
     canonicalId: 'world_history',
@@ -268,8 +362,24 @@ export const SUBJECT_EQUIVALENCE_MAP: SubjectEntry[] = [
     names2022: ['동아시아 역사 기행'],
     aliases: ['동아시아역사기행'],
   },
+  {
+    canonicalId: 'intl_relations',
+    area: '사회',
+    name2015: '국제 정치',
+    names2022: ['국제 관계의 이해'],
+    aliases: ['국제정치', '국제관계의이해', '국제법'],
+    isAdvanced: true,
+  },
+  {
+    canonicalId: 'social_inquiry',
+    area: '사회',
+    name2015: '사회문제 탐구',
+    names2022: ['사회문제 탐구'],
+    aliases: ['사회문제탐구'],
+    isAdvanced: true,
+  },
 
-  // 국어·영어
+  // ── 국어·영어 (9) ──
   {
     canonicalId: 'speech_writing',
     area: '국어·영어',
@@ -282,14 +392,22 @@ export const SUBJECT_EQUIVALENCE_MAP: SubjectEntry[] = [
     area: '국어·영어',
     name2015: '독서',
     names2022: ['독서와 작문'],
-    aliases: ['독서와작문', '주제 탐구 독서'],
+    aliases: ['독서와작문'],
+  },
+  {
+    canonicalId: 'topic_reading',
+    area: '국어·영어',
+    name2015: '심화 국어',
+    names2022: ['주제 탐구 독서'],
+    aliases: ['심화국어', '주제탐구독서', '독서 토론과 글쓰기'],
+    isAdvanced: true,
   },
   {
     canonicalId: 'literature',
     area: '국어·영어',
     name2015: '문학',
     names2022: ['문학'],
-    aliases: ['현대문학', '고전문학'],
+    aliases: ['현대문학', '고전문학', '문학과 영상'],
   },
   {
     canonicalId: 'lang_media',
@@ -297,6 +415,20 @@ export const SUBJECT_EQUIVALENCE_MAP: SubjectEntry[] = [
     name2015: '언어와 매체',
     names2022: ['매체 의사소통'],
     aliases: ['언어와매체', '언매', '매체의사소통'],
+  },
+  {
+    canonicalId: 'english_1',
+    area: '국어·영어',
+    name2015: '영어Ⅰ',
+    names2022: ['영어Ⅰ'],
+    aliases: ['영어1', '영어I'],
+  },
+  {
+    canonicalId: 'english_2',
+    area: '국어·영어',
+    name2015: '영어Ⅱ',
+    names2022: ['영어Ⅱ'],
+    aliases: ['영어2', '영어II'],
   },
   {
     canonicalId: 'english_rw',
@@ -310,8 +442,52 @@ export const SUBJECT_EQUIVALENCE_MAP: SubjectEntry[] = [
     area: '국어·영어',
     name2015: '심화 영어Ⅰ',
     names2022: ['심화 영어'],
-    aliases: ['심화영어', '심화영어1', '심화 영어 독해와 작문'],
+    aliases: ['심화영어', '심화영어1', '심화 영어 독해와 작문', '영미 문학 읽기'],
     isAdvanced: true,
+  },
+
+  // ── 제2외국어·교양 (6) ──
+  {
+    canonicalId: 'psychology',
+    area: '제2외국어·교양',
+    name2015: '심리학',
+    names2022: ['인간과 심리'],
+    aliases: ['인간과심리'],
+  },
+  {
+    canonicalId: 'education_intro',
+    area: '제2외국어·교양',
+    name2015: '교육학',
+    names2022: ['교육의 이해'],
+    aliases: ['교육의이해'],
+  },
+  {
+    canonicalId: 'philosophy',
+    area: '제2외국어·교양',
+    name2015: '철학',
+    names2022: ['인간과 철학'],
+    aliases: ['인간과철학', '논리학'],
+  },
+  {
+    canonicalId: 'health_science',
+    area: '제2외국어·교양',
+    name2015: '보건',
+    names2022: ['보건'],
+    aliases: ['보건학'],
+  },
+  {
+    canonicalId: 'second_lang_cn_jp',
+    area: '제2외국어·교양',
+    name2015: '중국어Ⅰ',
+    names2022: ['중국어', '일본어'],
+    aliases: ['중국어1', '일본어1', '일본어Ⅰ', '중국어 회화', '일본어 회화'],
+  },
+  {
+    canonicalId: 'hanmun',
+    area: '제2외국어·교양',
+    name2015: '한문Ⅰ',
+    names2022: ['한문'],
+    aliases: ['한문1', '한문 고전 읽기'],
   },
 ];
 
@@ -321,13 +497,9 @@ export const SUBJECT_AREAS: SubjectArea[] = [
   '정보·공학',
   '사회',
   '국어·영어',
+  '제2외국어·교양',
 ];
 
-/**
- * 일반고 표준 개설 과목 기본값 (학교 상황에 맞게 교사가 체크 해제/추가 가능)
- * 물리학Ⅱ/화학Ⅱ/인공지능 기초/데이터 과학/공학 일반 등 일부 소수 선택 과목은
- * 미개설 시나리오 확인이 쉽도록 기본 체크에서 제외할 수 있게 구분한다.
- */
 export const DEFAULT_SCHOOL_OFFERED_2015: string[] = [
   '수학Ⅰ',
   '수학Ⅱ',
@@ -353,7 +525,11 @@ export const DEFAULT_SCHOOL_OFFERED_2015: string[] = [
   '독서',
   '문학',
   '언어와 매체',
+  '영어Ⅰ',
+  '영어Ⅱ',
   '영어 독해와 작문',
+  '심리학',
+  '중국어Ⅰ',
 ];
 
 export const DEFAULT_SCHOOL_OFFERED_2022: string[] = [
@@ -367,6 +543,7 @@ export const DEFAULT_SCHOOL_OFFERED_2022: string[] = [
   '생명과학',
   '지구과학',
   '세포와 물질대사',
+  '생물의 유전',
   '지구시스템과학',
   '정보',
   '경제',
@@ -382,7 +559,11 @@ export const DEFAULT_SCHOOL_OFFERED_2022: string[] = [
   '독서와 작문',
   '문학',
   '매체 의사소통',
+  '영어Ⅰ',
+  '영어Ⅱ',
   '영어 독해와 작문',
+  '인간과 심리',
+  '중국어',
 ];
 
 export const POPULAR_MAJORS: string[] = [
@@ -400,7 +581,6 @@ export const POPULAR_MAJORS: string[] = [
 
 /**
  * 과목명 표기 차이를 흡수하는 키 정규화 함수
- * - 공백, 가운뎃점(·/‧/.), 대소문자, 로마자(Ⅰ/I/1, Ⅱ/II/2) 통일
  */
 export function normalizeSubjectKey(raw: string): string {
   return raw
@@ -430,23 +610,18 @@ function buildLookupIndex(): void {
 
 buildLookupIndex();
 
-/**
- * 과목 문자열에서 동등성 사전 엔트리를 찾습니다.
- */
 export function findSubjectEntry(subjectName: string): SubjectEntry | undefined {
   const key = normalizeSubjectKey(subjectName);
   return lookupIndex.get(key);
 }
 
-/**
- * 교육과정 버전에 맞춰 표시할 과목 목록을 반환합니다.
- */
 export function getSelectableSubjects(curriculum: CurriculumVersion): Array<{
   area: SubjectArea;
   displayName: string;
   mappedHint: string;
   canonicalId: string;
   isAdvanced: boolean;
+  isSplitGroup: boolean;
 }> {
   const result: Array<{
     area: SubjectArea;
@@ -454,6 +629,7 @@ export function getSelectableSubjects(curriculum: CurriculumVersion): Array<{
     mappedHint: string;
     canonicalId: string;
     isAdvanced: boolean;
+    isSplitGroup: boolean;
   }> = [];
 
   for (const entry of SUBJECT_EQUIVALENCE_MAP) {
@@ -463,19 +639,26 @@ export function getSelectableSubjects(curriculum: CurriculumVersion): Array<{
         displayName: entry.name2015,
         mappedHint:
           entry.names2022.join(', ') !== entry.name2015
-            ? `2022: ${entry.names2022.join(' / ')}`
+            ? `2022: ${entry.names2022.join(' + ')}`
             : '',
         canonicalId: entry.canonicalId,
         isAdvanced: Boolean(entry.isAdvanced),
+        isSplitGroup: Boolean(entry.splitGroup),
       });
     } else {
       for (const name22 of entry.names2022) {
         result.push({
           area: entry.area,
           displayName: name22,
-          mappedHint: name22 !== entry.name2015 ? `2015: ${entry.name2015}` : '',
+          mappedHint:
+            name22 !== entry.name2015
+              ? entry.splitGroup
+                ? `2015 ${entry.name2015} 분할(${entry.names2022.join(' + ')})`
+                : `2015: ${entry.name2015}`
+              : '',
           canonicalId: entry.canonicalId,
           isAdvanced: Boolean(entry.isAdvanced),
+          isSplitGroup: Boolean(entry.splitGroup),
         });
       }
     }

@@ -1,5 +1,8 @@
 import JSZip from 'jszip';
-import type { FitDiagnosisReport } from '../../types/majorFit';
+import type {
+  FitDiagnosisReport,
+  ReportHeaderOptions,
+} from '../../types/majorFit';
 import {
   buildContainerXml,
   buildVersionXml,
@@ -11,6 +14,7 @@ import { buildReport1pSectionXml } from './templates/report1pSectionXml';
 
 export interface BuildHwpxOptions {
   includeLocalName?: boolean;
+  headerOptions?: ReportHeaderOptions;
 }
 
 /**
@@ -39,7 +43,9 @@ export function createMajorFitHwpxZip(
     'Contents/content.hpf',
     buildContentHpf({
       title: docTitle,
-      creator: 'MajorFit 진학 상담 진단기',
+      creator:
+        options.headerOptions?.schoolName?.trim() ||
+        'MajorFit 진학 상담 진단기',
       createdIso: report.createdAt,
     }),
     { compression: 'DEFLATE' },
@@ -49,7 +55,7 @@ export function createMajorFitHwpxZip(
   });
   zip.file(
     'Contents/section0.xml',
-    buildReport1pSectionXml(report, includeLocalName),
+    buildReport1pSectionXml(report, includeLocalName, options.headerOptions),
     { compression: 'DEFLATE' },
   );
 

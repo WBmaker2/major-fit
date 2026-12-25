@@ -2,19 +2,29 @@ import { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowUpRight,
+  BarChart3,
   CheckCircle2,
   Download,
   Filter,
+  FolderArchive,
+  Loader2,
   Search,
   XCircle,
 } from 'lucide-react';
-import type { ClassBatchDiagnosisItem } from '../../types/majorFit';
+import type {
+  ClassBatchDiagnosisItem,
+  UnmetSubjectDemand,
+} from '../../types/majorFit';
 
 interface ClassCounselTableTabProps {
   items: ClassBatchDiagnosisItem[];
+  unmetDemands: UnmetSubjectDemand[];
   includeLocalName: boolean;
+  batchZipProgress: { current: number; total: number } | null;
   onToggleIncludeLocalName: (next: boolean) => void;
   onDownloadCsv: () => void;
+  onDownloadDemandCsv: () => void;
+  onDownloadBatchZip: () => Promise<void>;
   onInspectStudent: (item: ClassBatchDiagnosisItem) => Promise<void>;
 }
 
@@ -22,9 +32,13 @@ type RiskFilter = 'ALL' | 'HIGH_RISK' | 'CAUTION' | 'SAFE';
 
 export function ClassCounselTableTab({
   items,
+  unmetDemands,
   includeLocalName,
+  batchZipProgress,
   onToggleIncludeLocalName,
   onDownloadCsv,
+  onDownloadDemandCsv,
+  onDownloadBatchZip,
   onInspectStudent,
 }: ClassCounselTableTabProps) {
   const [riskFilter, setRiskFilter] = useState<RiskFilter>('ALL');
@@ -53,9 +67,11 @@ export function ClassCounselTableTab({
     });
   }, [items, riskFilter, query]);
 
+  const unofferedDemands = unmetDemands.filter((d) => !d.offeredInSchool);
+
   return (
     <div className="space-y-4">
-      {/* 상단 요약 및 필터 바 */}
+      {/* 상단 요약 및 필터·일괄 출력 바 */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
         <div className="flex flex-wrap items-center gap-1.5 text-xs">
           <span className="mr-1 inline-flex items-center gap-1 font-semibold text-slate-700">
@@ -94,19 +110,99 @@ export function ClassCounselTableTab({
               onChange={(e) => onToggleIncludeLocalName(e.target.checked)}
               className="h-3.5 w-3.5 rounded border-slate-300 text-blue-700"
             />
-            CSV·표에 로컬 실명 표시
+            출력물에 로컬 실명 포함
           </label>
+          <button
+            type="button"
+            disabled={items.length === 0 || Boolean(batchZipProgress)}
+            onClick={onDownloadBatchZip}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-blue-800 disabled:opacity-50"
+          >
+            {batchZipProgress ? (
+              <>
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                일괄 ZIP 생성 ({batchZipProgress.current}/{batchZipProgress.total})
+              </>
+            ) : (
+              <>
+                <FolderArchive className="h-3.5 w-3.5" aria-hidden="true" />
+                학급 1p .hwpx 일괄 ZIP
+              </>
+            )}
+          </button>
           <button
             type="button"
             disabled={items.length === 0}
             onClick={onDownloadCsv}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-blue-800 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50"
           >
             <Download className="h-3.5 w-3.5" aria-hidden="true" />
             학급 상담 CSV
           </button>
         </div>
       </div>
+
+      {/* 학급·학년 미개설 / 누락 과목 수요 집계 패널 */}
+      {unmetDemands.length > 0 && (
+        <section className="rounded-xl border border-slate-200 bg-white p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <BarChart3 className="h-4 w-4 text-violet-700" aria-hidden="true" />
+              <h3 className="text-sm font-semibold text-slate-900">
+                학급 핵심권장 누락 · 본교 미개설 과목 수요 집계
+              </h3>
+              <span className="rounded-full bg-violet-50 px-2 py-0.5 text-[11px] font-semibold text-violet-800 ring-1 ring-violet-200 tabular-nums">
+                미개설 {unofferedDemands.length}과목
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={onDownloadDemandCsv}
+              className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              <Download className="h-3 w-3" aria-hidden="true" />
+              수요 집계 CSV
+            </button>
+          </div>
+          <p className="mt-1 text-xs text-slate-500">
+            공동교육과정 거점학교 신청 및 차년도 본교 선택과목 편성 수요 조사 기초 자료로 활용할 수 있습니다.
+          </p>
+
+          <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {unmetDemands.slice(0, 6).map((demand) => (
+              <div
+                key={demand.subject}
+                className={`rounded-lg border p-2.5 text-xs ${
+                  demand.offeredInSchool
+                    ? 'border-slate-200 bg-slate-50/70'
+                    : 'border-violet-200 bg-violet-50/40'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-slate-900">{demand.subject}</span>
+                  <span className="font-bold tabular-nums text-blue-800">
+                    {demand.studentCount}명 필요
+                  </span>
+                </div>
+                <div className="mt-1 flex items-center justify-between gap-1 text-[11px]">
+                  <span
+                    className={`rounded px-1.5 py-0.5 font-medium ${
+                      demand.offeredInSchool
+                        ? 'bg-blue-50 text-blue-800'
+                        : 'bg-violet-100 text-violet-900'
+                    }`}
+                  >
+                    {demand.offeredInSchool ? '교내 개설 (지도 필요)' : '본교 미개설 (공동/온라인)'}
+                  </span>
+                  <span className="truncate text-slate-500">
+                    {demand.majors.slice(0, 2).join(', ')}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* 검색 입력 */}
       <div className="relative">

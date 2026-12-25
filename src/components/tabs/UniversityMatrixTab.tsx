@@ -2,6 +2,7 @@ import {
   AlertTriangle,
   ArrowRightLeft,
   BookOpen,
+  CalendarClock,
   CheckCircle2,
   Eye,
   FileSearch,
@@ -13,8 +14,10 @@ import {
 } from 'lucide-react';
 import type {
   FitDiagnosisReport,
+  MultiMajorComparisonItem,
   UniversityFitStatus,
 } from '../../types/majorFit';
+import { MajorCompareView } from './MajorCompareView';
 
 interface UniversityMatrixTabProps {
   report: FitDiagnosisReport;
@@ -22,6 +25,9 @@ interface UniversityMatrixTabProps {
   isDiagnosing: boolean;
   mediaPreviews: Record<string, string>;
   loadingMediaId: string | null;
+  multiMajorItems: MultiMajorComparisonItem[];
+  sharedCoreSubjects: Array<{ subject: string; majorCount: number }>;
+  onSwitchPrimaryMajor: (major: string) => void;
   onLoadCitationMedia: (mediaId: string) => Promise<void>;
   onForceRefreshStage1: () => Promise<void>;
 }
@@ -61,19 +67,24 @@ export function UniversityMatrixTab({
   isDiagnosing,
   mediaPreviews,
   loadingMediaId,
+  multiMajorItems,
+  sharedCoreSubjects,
+  onSwitchPrimaryMajor,
   onLoadCitationMedia,
   onForceRefreshStage1,
 }: UniversityMatrixTabProps) {
   const { localMatch, stage1, student } = report;
   const topMissing = localMatch.topMissingCoreSubjects[0];
+  const plannedGain =
+    localMatch.averageCoreRate - localMatch.completedOnlyAverageCoreRate;
 
   return (
     <div className="space-y-5">
       {/* 진단 요약 스트립 */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/90 px-4 py-3">
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs">
           <div>
-            <span className="text-slate-500">진단 대상</span>
+            <span className="text-slate-500">진단 대상 (2022 분할과목 엄격 판정)</span>
             <p className="mt-0.5 text-sm font-semibold text-slate-900">
               {student.anonId} · {student.targetMajor}{' '}
               <span className="text-xs font-normal text-slate-500">
@@ -81,8 +92,8 @@ export function UniversityMatrixTab({
               </span>
             </p>
           </div>
-          <div className="border-l border-slate-200 pl-5">
-            <span className="text-slate-500">핵심권장 평균 충족률</span>
+          <div className="border-l border-slate-200 pl-4">
+            <span className="text-slate-500">핵심권장 충족률 (예정 포함)</span>
             <p
               className={`mt-0.5 text-sm font-bold tabular-nums ${
                 localMatch.averageCoreRate >= 85
@@ -93,25 +104,34 @@ export function UniversityMatrixTab({
               }`}
             >
               {localMatch.averageCoreRate}%
+              <span className="ml-1.5 text-[11px] font-medium text-slate-500">
+                (완료 {localMatch.completedOnlyAverageCoreRate}%
+                {plannedGain > 0 ? `, +${plannedGain}%p` : ''})
+              </span>
             </p>
           </div>
-          <div className="border-l border-slate-200 pl-5">
-            <span className="text-slate-500">전체 권장 충족률</span>
+          <div className="border-l border-slate-200 pl-4">
+            <span className="text-slate-500">전체 권장</span>
             <p className="mt-0.5 text-sm font-bold tabular-nums text-slate-800">
               {localMatch.averageOverallRate}%
             </p>
           </div>
-          <div className="border-l border-slate-200 pl-5">
-            <span className="text-slate-500">최우선 누락 과목</span>
+          <div className="border-l border-slate-200 pl-4">
+            <span className="text-slate-500">최우선 보완 대상</span>
             <p className="mt-0.5 text-sm font-semibold text-rose-700">
               {topMissing
-                ? `${topMissing.subject} (${topMissing.missingCount}개 대학)`
+                ? `${topMissing.subject} (${topMissing.missingCount}개 대학${topMissing.isPartialSplitSibling ? '·분할잔여' : ''})`
                 : '핵심 누락 없음'}
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-2">
+          {stage1.metadataFilter && (
+            <span className="rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-medium text-indigo-800">
+              필터: {stage1.metadataFilter}
+            </span>
+          )}
           {stage1.fromCache && (
             <span className="rounded-full border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-medium text-blue-800">
               전공 기준 캐시 사용
@@ -138,6 +158,13 @@ export function UniversityMatrixTab({
           )}
         </div>
       </div>
+
+      {/* 복수 희망 전공 (1~3지망) 실시간 비교 */}
+      <MajorCompareView
+        items={multiMajorItems}
+        sharedCoreSubjects={sharedCoreSubjects}
+        onSwitchPrimaryMajor={onSwitchPrimaryMajor}
+      />
 
       {/* 대학별 충족 매트릭스 카드 목록 */}
       <div className="space-y-3">
@@ -175,19 +202,21 @@ export function UniversityMatrixTab({
                 {univ.foundInGuide && (
                   <div className="flex shrink-0 items-center gap-3 text-right tabular-nums">
                     <div>
-                      <div className="text-[11px] text-slate-500">핵심권장</div>
+                      <div className="text-[11px] text-slate-500">
+                        핵심권장 (완료 {univ.completedOnlyCoreRate}%)
+                      </div>
                       <div
                         className={`text-base font-bold ${
                           univ.coreFulfillmentRate === 100
                             ? 'text-emerald-700'
-                            : univ.coreFulfillmentRate >= 50
+                            : univ.coreFulfillmentRate >= 60
                               ? 'text-amber-700'
                               : 'text-rose-700'
                         }`}
                       >
                         {univ.coreFulfillmentRate}%
                         <span className="ml-1 text-xs font-normal text-slate-400">
-                          ({univ.coreMatchedCount}/{univ.coreTotalCount})
+                          ({univ.coreEarnedCredits}/{univ.coreTotalCount})
                         </span>
                       </div>
                     </div>
@@ -216,30 +245,54 @@ export function UniversityMatrixTab({
                           const mappedVia = ev.matchedSubjects.find(
                             (m) => m.viaCurriculumMapping,
                           );
+                          const plannedOnly =
+                            ev.matchedSubjects.length > 0 &&
+                            ev.matchedSubjects.every((m) => m.fromPlannedOnly);
+
+                          const chipStyle = ev.matched
+                            ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                            : ev.partialMatched
+                              ? 'border-amber-300 bg-amber-50 text-amber-900'
+                              : 'border-rose-200 bg-rose-50 text-rose-800';
+
                           return (
                             <span
                               key={`core-${idx}-${ev.rule.exactRuleText}`}
                               title={
-                                mappedVia
-                                  ? `2015↔2022 동등 매핑 인정: 학생 이수 "${mappedVia.matchedBy}"`
-                                  : ev.rule.exactRuleText
+                                ev.partialMatched
+                                  ? `2022 분할 과목 부분 충족(${Math.round(ev.creditScore * 100)}%) — 잔여 필요: ${ev.missingSplitSiblings.join(', ')}`
+                                  : mappedVia
+                                    ? `2015↔2022 동등 매핑 인정: ${mappedVia.matchedBy.join(' + ')}`
+                                    : ev.rule.exactRuleText
                               }
-                              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium ${
-                                ev.matched
-                                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                                  : 'border-rose-200 bg-rose-50 text-rose-800'
-                              }`}
+                              className={`inline-flex flex-wrap items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium ${chipStyle}`}
                             >
                               {ev.matched ? (
                                 <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                              ) : ev.partialMatched ? (
+                                <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                               ) : (
                                 <XCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                               )}
                               <span>{ev.rule.exactRuleText}</span>
-                              {mappedVia && (
-                                <span className="inline-flex items-center gap-0.5 rounded bg-emerald-100 px-1 py-0.2 text-[10px] text-emerald-900">
+
+                              {ev.partialMatched && (
+                                <span className="rounded bg-amber-200/80 px-1 text-[10px] font-bold text-amber-950">
+                                  50% · 잔여: {ev.missingSplitSiblings.join(', ')}
+                                </span>
+                              )}
+
+                              {!ev.partialMatched && mappedVia && (
+                                <span className="inline-flex items-center gap-0.5 rounded bg-emerald-100 px-1 text-[10px] text-emerald-900">
                                   <ArrowRightLeft className="h-2.5 w-2.5" aria-hidden="true" />
-                                  {mappedVia.matchedBy}
+                                  {mappedVia.matchedBy.join('+')}
+                                </span>
+                              )}
+
+                              {plannedOnly && (
+                                <span className="inline-flex items-center gap-0.5 rounded bg-sky-100 px-1 text-[10px] font-semibold text-sky-900">
+                                  <CalendarClock className="h-2.5 w-2.5" aria-hidden="true" />
+                                  예정
                                 </span>
                               )}
                             </span>
@@ -262,6 +315,10 @@ export function UniversityMatrixTab({
                           const mappedVia = ev.matchedSubjects.find(
                             (m) => m.viaCurriculumMapping,
                           );
+                          const plannedOnly =
+                            ev.matchedSubjects.length > 0 &&
+                            ev.matchedSubjects.every((m) => m.fromPlannedOnly);
+
                           return (
                             <span
                               key={`rec-${idx}-${ev.rule.exactRuleText}`}
@@ -277,9 +334,19 @@ export function UniversityMatrixTab({
                                 <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
                               )}
                               <span>{ev.rule.exactRuleText}</span>
-                              {mappedVia && (
+                              {ev.partialMatched && (
+                                <span className="rounded bg-amber-200/80 px-1 text-[10px] font-bold text-amber-950">
+                                  50%
+                                </span>
+                              )}
+                              {!ev.partialMatched && mappedVia && (
                                 <span className="rounded bg-emerald-100 px-1 text-[10px] text-emerald-900">
-                                  {mappedVia.matchedBy}
+                                  {mappedVia.matchedBy.join('+')}
+                                </span>
+                              )}
+                              {plannedOnly && (
+                                <span className="rounded bg-sky-100 px-1 text-[10px] font-semibold text-sky-900">
+                                  예정
                                 </span>
                               )}
                             </span>

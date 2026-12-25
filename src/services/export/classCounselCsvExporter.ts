@@ -4,6 +4,7 @@ import type {
   ClassBatchRow,
   CurriculumVersion,
   SupplementRoute,
+  UnmetSubjectDemand,
 } from '../../types/majorFit';
 
 function pickField(record: Record<string, string>, keys: string[]): string {
@@ -15,14 +16,15 @@ function pickField(record: Record<string, string>, keys: string[]): string {
   return '';
 }
 
+function splitSubjects(raw: string): string[] {
+  return raw
+    .split(/[;,|]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
 /**
  * 교사가 업로드한 학급 일괄 CSV를 파싱해 익명 학생 행 목록으로 변환합니다.
- * - 지원 컬럼명:
- *   익명번호 / anonId / 학번코드
- *   이름 / 학생명 / 실명 / localDisplayName (로컬 전용, API 미전송)
- *   교육과정 / curriculum (2015 또는 2022)
- *   희망전공 / 전공 / targetMajor
- *   이수과목 / 선택과목 / 과목목록 / subjects (쉼표/세미콜론/파이프 구분)
  */
 export function parseClassBatchCsv(csvText: string): ClassBatchRow[] {
   const cleaned = csvText.replace(/^\uFEFF/, '').trim();
@@ -55,18 +57,25 @@ export function parseClassBatchCsv(csvText: string): ClassBatchRow[] {
       '컴퓨터공학·소프트웨어';
     const subjectsRaw = pickField(raw, [
       '이수과목',
+      '이수완료과목',
       '선택과목',
       '과목목록',
       '과목',
       'subjects',
     ]);
+    const plannedRaw = pickField(raw, [
+      '수강예정',
+      '예정과목',
+      '수강예정과목',
+      'plannedSubjects',
+    ]);
 
-    const subjects = subjectsRaw
-      .split(/[;,|]+/)
-      .map((s) => s.trim())
-      .filter(Boolean);
+    const subjects = splitSubjects(subjectsRaw);
+    const plannedSubjects = splitSubjects(plannedRaw);
 
-    if (subjects.length === 0 && !targetMajor) return;
+    if (subjects.length === 0 && plannedSubjects.length === 0 && !targetMajor) {
+      return;
+    }
 
     rows.push({
       anonId,
@@ -74,6 +83,7 @@ export function parseClassBatchCsv(csvText: string): ClassBatchRow[] {
       curriculum,
       targetMajor,
       subjects,
+      plannedSubjects: plannedSubjects.length > 0 ? plannedSubjects : undefined,
     });
   });
 
@@ -128,9 +138,28 @@ export function buildClassCounselSummaryCsv(
       누락핵심과목수: item.missingCoreCount,
       최우선보완과목: item.topPrioritySubject,
       추천보완경로: formatRouteText(item.topPriorityRoute),
-      이수선택과목목록: item.row.subjects.join('; '),
+      이수완료과목: item.row.subjects.join('; '),
+      수강예정과목: (item.row.plannedSubjects ?? []).join('; '),
     };
   });
+
+  const csvBody = Papa.unparse(data, { quotes: true });
+  return `\uFEFF${csvBody}`;
+}
+
+/**
+ * 학급·학년 미개설/누락 과목 수요 집계 UTF-8 BOM CSV 직렬화
+ * (고교학점제 공동교육과정 개설 신청 및 차년도 교육과정 편성 기초 자료)
+ */
+export function buildUnmetDemandCsv(demands: UnmetSubjectDemand[]): string {
+  const data = demands.map((d, idx) => ({
+    순위: idx + 1,
+    과목명: d.subject,
+    수요학생수: `${d.studentCount}명`,
+    본교개설여부: d.offeredInSchool ? '교내 개설 (수강지도 필요)' : '본교 미개설 (공동교육과정/온라인학교 필요)',
+    관련희망전공: d.majors.join('; '),
+    대상익명코드: d.studentAnonIds.join('; '),
+  }));
 
   const csvBody = Papa.unparse(data, { quotes: true });
   return `\uFEFF${csvBody}`;
@@ -147,13 +176,15 @@ export function buildSampleClassCsvTemplate(): string {
       교육과정: '2022',
       희망전공: '반도체·전자공학',
       이수과목: '대수; 미적분Ⅰ; 미적분Ⅱ; 확률과 통계; 물리학; 화학; 정보',
+      수강예정: '역학과 에너지; 기하',
     },
     {
       익명번호: 'S002',
       이름: '이서연',
       교육과정: '2022',
       희망전공: '컴퓨터공학·소프트웨어',
-      이수과목: '대수; 미적분Ⅰ; 미적분Ⅱ; 확률과 통계; 기하; 물리학; 정보',
+      이수과목: '대수; 미적분Ⅰ; 미적분Ⅱ; 확률과 통계; 물리학; 정보',
+      수강예정: '기하; 인공지능 기초',
     },
     {
       익명번호: 'S003',
@@ -161,6 +192,7 @@ export function buildSampleClassCsvTemplate(): string {
       교육과정: '2015',
       희망전공: '의예과·치의예과',
       이수과목: '수학Ⅰ; 수학Ⅱ; 미적분; 확률과 통계; 화학Ⅰ; 생명과학Ⅰ',
+      수강예정: '생명과학Ⅱ',
     },
   ];
   return `\uFEFF${Papa.unparse(sample, { quotes: true })}`;

@@ -1,23 +1,31 @@
 import { useRef, useState } from 'react';
 import {
   BookOpenCheck,
+  CloudDownload,
   Database,
   FileText,
+  Filter,
   HardDrive,
+  Link2,
   Loader2,
   RefreshCw,
   Trash2,
   Upload,
 } from 'lucide-react';
 import type { StoreQuotaSummary } from '../services/gemini/guidebookStoreService';
-import type { GuidebookDoc } from '../types/majorFit';
+import type { GuidebookDoc, GuideYearFilter } from '../types/majorFit';
 
 interface GuidebookVaultPanelProps {
   hasApiKey: boolean;
+  storeName: string;
   quota: StoreQuotaSummary;
   guidebooks: GuidebookDoc[];
   cachedMajors: string[];
+  guideYearFilter: GuideYearFilter;
   isUploading: boolean;
+  isSyncingStore: boolean;
+  onChangeYearFilter: (filter: GuideYearFilter) => void;
+  onSyncRemoteStore: (overrideStoreName?: string) => Promise<void>;
   onUploadPdf: (
     file: File,
     meta: { displayName: string; year: number; issuer: string },
@@ -37,10 +45,15 @@ function formatBytes(bytes: number): string {
 
 export function GuidebookVaultPanel({
   hasApiKey,
+  storeName,
   quota,
   guidebooks,
   cachedMajors,
+  guideYearFilter,
   isUploading,
+  isSyncingStore,
+  onChangeYearFilter,
+  onSyncRemoteStore,
   onUploadPdf,
   onDeleteDoc,
   onResetCache,
@@ -50,6 +63,8 @@ export function GuidebookVaultPanel({
   const [year, setYear] = useState<number>(2026);
   const [issuer, setIssuer] = useState<string>('서울대·경희대 등');
   const [displayName, setDisplayName] = useState<string>('');
+  const [showStoreConnect, setShowStoreConnect] = useState(false);
+  const [customStoreInput, setCustomStoreInput] = useState(storeName);
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -65,7 +80,7 @@ export function GuidebookVaultPanel({
 
   return (
     <section className="rounded-xl border border-slate-200 bg-white p-4">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <BookOpenCheck className="h-4 w-4 text-blue-700" aria-hidden="true" />
           <h2 className="text-sm font-semibold text-slate-900">
@@ -86,14 +101,14 @@ export function GuidebookVaultPanel({
         </span>
       </div>
 
-      {/* 1GB 무료 용량 게이지 */}
+      {/* 1GB 무료 용량 게이지 + 원격 동기화 */}
       <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50/80 p-3">
-        <div className="flex items-center justify-between text-xs">
+        <div className="flex items-center justify-between gap-2 text-xs">
           <span className="inline-flex items-center gap-1.5 font-medium text-slate-700">
-            <HardDrive className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
+            <HardDrive className="h-3.5 w-3.5 shrink-0 text-slate-500" aria-hidden="true" />
             영구 File Search Store (무료 1 GB)
           </span>
-          <span className="font-semibold tabular-nums text-slate-800">
+          <span className="shrink-0 font-semibold tabular-nums text-slate-800">
             {formatBytes(quota.sizeBytes)} / 1.00 GB ({quota.usagePercent}%)
           </span>
         </div>
@@ -107,12 +122,100 @@ export function GuidebookVaultPanel({
         >
           <div
             className="h-full rounded-full bg-blue-600 transition-all duration-200"
-            style={{ width: `${Math.max(quota.sizeBytes > 0 ? 2 : 0, quota.usagePercent)}%` }}
+            style={{
+              width: `${Math.max(quota.sizeBytes > 0 ? 2 : 0, quota.usagePercent)}%`,
+            }}
           />
         </div>
-        <p className="mt-1.5 text-[11px] text-slate-500">
-          48시간 만료 없이 영구 보관 · <code className="text-slate-700">gemini-embedding-2</code> 멀티모달 표·텍스트 자동 색인
-        </p>
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+          <span>
+            <code className="text-slate-700">gemini-embedding-2</code> 영구 색인
+          </span>
+          {hasApiKey && (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setCustomStoreInput(storeName);
+                  setShowStoreConnect((prev) => !prev);
+                }}
+                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-medium text-slate-600 hover:bg-slate-200/70 hover:text-slate-900"
+              >
+                <Link2 className="h-3 w-3" aria-hidden="true" />
+                Store 연결
+              </button>
+              <button
+                type="button"
+                disabled={isSyncingStore || !storeName}
+                onClick={() => onSyncRemoteStore()}
+                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-medium text-blue-700 hover:bg-blue-100/70 disabled:opacity-45"
+              >
+                {isSyncingStore ? (
+                  <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                ) : (
+                  <CloudDownload className="h-3 w-3" aria-hidden="true" />
+                )}
+                원격 동기화
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* 다른 PC/브라우저에서 기존 Store ID 재연결 */}
+        {showStoreConnect && hasApiKey && (
+          <div className="mt-2.5 flex gap-1.5 border-t border-slate-200 pt-2.5">
+            <input
+              type="text"
+              value={customStoreInput}
+              onChange={(e) => setCustomStoreInput(e.target.value)}
+              placeholder="fileSearchStores/..."
+              aria-label="기존 File Search Store 리소스명"
+              className="min-w-0 flex-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] text-slate-900 focus:border-blue-600 focus:outline-none"
+            />
+            <button
+              type="button"
+              disabled={isSyncingStore || !customStoreInput.trim()}
+              onClick={async () => {
+                await onSyncRemoteStore(customStoreInput.trim());
+                setShowStoreConnect(false);
+              }}
+              className="shrink-0 rounded-md bg-blue-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-blue-800 disabled:opacity-50"
+            >
+              불러오기
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* 연도 메타데이터 필터 (File Search metadata_filter) */}
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-2">
+        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-700">
+          <Filter className="h-3 w-3 text-blue-700" aria-hidden="true" />
+          검색 연도 필터
+        </span>
+        <div className="inline-flex rounded-md border border-slate-200 bg-slate-100 p-0.5 text-[11px]">
+          {(
+            [
+              { id: 'ALL', label: '전체' },
+              { id: '2026+', label: '2026+' },
+              { id: '2025+', label: '2025+' },
+            ] as const
+          ).map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => onChangeYearFilter(opt.id)}
+              aria-pressed={guideYearFilter === opt.id}
+              className={`rounded px-2 py-0.5 font-medium transition-colors ${
+                guideYearFilter === opt.id
+                  ? 'bg-white text-blue-800 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* PDF 업로드 입력 */}

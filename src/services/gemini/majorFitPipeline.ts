@@ -6,6 +6,7 @@ import {
 } from '../../schemas/majorFitSchemas';
 import type {
   CoursePrescriptionItem,
+  GuideYearFilter,
   LocalMatchSummary,
   Stage1ExtractionResult,
   Stage2PrescriptionResult,
@@ -13,6 +14,17 @@ import type {
 } from '../../types/majorFit';
 import { createGeminiClient, withModelFallback } from './geminiClient';
 import { extractFileCitationsFromInteraction } from './guidebookStoreService';
+
+export function buildYearMetadataFilter(filter: GuideYearFilter): string | undefined {
+  switch (filter) {
+    case '2026+':
+      return 'year>=2026';
+    case '2025+':
+      return 'year>=2025';
+    default:
+      return undefined;
+  }
+}
 
 function extractJsonText(raw: string | null | undefined): string {
   if (!raw) throw new Error('모델 응답 텍스트가 비어 있습니다.');
@@ -24,16 +36,24 @@ function extractJsonText(raw: string | null | undefined): string {
 /**
  * Stage 1: File Search Store에서 대학·전공별 핵심권장·권장 과목 + file_citation 단독 추출
  * - 공식 제약 준수: tools에는 file_search 단독만 지정 (code_execution/google_search 결합 금지)
- * - generation_config.thinking_level = "minimal" (구형 temperature/top_p 미사용)
+ * - metadata_filter 지원: 기준 연도(예: year>=2026) 등 필터 적용 가능
  */
 export async function runStage1ExtractRequirements(params: {
   apiKey: string;
   guidebookStoreName: string;
   targetMajor: string;
+  metadataFilter?: string;
   preferredUniversities?: string[];
   onStatus?: (message: string) => void;
 }): Promise<Stage1ExtractionResult> {
-  const { apiKey, guidebookStoreName, targetMajor, preferredUniversities, onStatus } = params;
+  const {
+    apiKey,
+    guidebookStoreName,
+    targetMajor,
+    metadataFilter,
+    preferredUniversities,
+    onStatus,
+  } = params;
   const ai = createGeminiClient(apiKey);
 
   const univHint =
@@ -51,19 +71,22 @@ export async function runStage1ExtractRequirements(params: {
 3. exactRuleText에는 해당 대학·학과의 수학·과학·사회 등 교과군별 이수 기준 원문을 요약 없이 정확히 기록할 것.
 4. sourceNote에는 표 번호, 단과대학명, 페이지 등 근거 위치를 짧게 기록할 것.`;
 
-  onStatus?.(`Stage 1: 가이드북 File Search에서 "${targetMajor}" 권장 과목 추출 중...`);
+  onStatus?.(
+    `Stage 1: 가이드북 File Search${metadataFilter ? ` (${metadataFilter})` : ''}에서 "${targetMajor}" 권장 과목 추출 중...`,
+  );
+
+  const fileSearchTool = {
+    type: 'file_search' as const,
+    file_search_store_names: [guidebookStoreName],
+    ...(metadataFilter ? { metadata_filter: metadataFilter } : {}),
+  };
 
   const { result: interaction } = await withModelFallback(
     async (model) =>
       ai.interactions.create({
         model,
         input: prompt,
-        tools: [
-          {
-            type: 'file_search',
-            file_search_store_names: [guidebookStoreName],
-          },
-        ],
+        tools: [fileSearchTool],
         response_format: {
           type: 'text',
           mime_type: 'application/json',
@@ -85,6 +108,7 @@ export async function runStage1ExtractRequirements(params: {
     targetMajor: parsed.targetMajor || targetMajor,
     guidebookStoreName,
     extractedAt: new Date().toISOString(),
+    metadataFilter,
     fromCache: false,
     isDemoData: false,
     universities: parsed.universities,
@@ -94,9 +118,66 @@ export async function runStage1ExtractRequirements(params: {
 }
 
 /**
+ * Zero-PII Stage 2 전송 payload를 조립합니다 (실명·상담메모·성적 절대 미포함).
+ */
+export function buildStage2ZeroPiiPayload(params: {
+  studentAnonId: string;
+  targetMajor: string;
+  schoolOfferedSubjects: string[];
+  stage1: Stage1ExtractionResult;
+  localMatch: LocalMatchSummary;
+}) {
+  const { studentAnonId, targetMajor, schoolOfferedSubjects, stage1, localMatch } = params;
+  return {
+    studentAnonId,
+    targetMajor,
+    curriculum: localMatch.curriculum,
+    normalizedStudentSubjects: localMatch.normalizedSubjects.map((s) => ({
+      raw: s.raw,
+      source: s.source,
+      canonical2015: s.canonicalName2015,
+      equivalent2022: s.equivalentNames2022,
+    })),
+    schoolOfferedSubjects,
+    extractedRequirements: stage1.universities.map((u) => ({
+      universityName: u.universityName,
+      departmentName: u.departmentName,
+      foundInGuide: u.foundInGuide,
+      coreRecommended: u.coreRecommended,
+      recommended: u.recommended,
+      exactRuleText: u.exactRuleText,
+    })),
+    localMatchResult: {
+      averageCoreRate: localMatch.averageCoreRate,
+      completedOnlyAverageCoreRate: localMatch.completedOnlyAverageCoreRate,
+      averageOverallRate: localMatch.averageOverallRate,
+      topMissingCoreSubjects: localMatch.topMissingCoreSubjects,
+      universities: localMatch.universityResults.map((u) => ({
+        universityName: u.universityName,
+        departmentName: u.departmentName,
+        foundInGuide: u.foundInGuide,
+        coreMatchedCount: u.coreMatchedCount,
+        coreEarnedCredits: u.coreEarnedCredits,
+        coreTotalCount: u.coreTotalCount,
+        coreFulfillmentRate: u.coreFulfillmentRate,
+        completedOnlyCoreRate: u.completedOnlyCoreRate,
+        recommendedMatchedCount: u.recommendedMatchedCount,
+        recommendedTotalCount: u.recommendedTotalCount,
+        overallFulfillmentRate: u.overallFulfillmentRate,
+        missingCoreSubjects: u.missingCoreSubjects,
+        partialCoreSubjects: u.partialCoreSubjects,
+        missingRecommendedSubjects: u.missingRecommendedSubjects,
+        inSchoolSupplementCandidates: u.inSchoolSupplementCandidates,
+        jointOrOnlineCandidates: u.jointOrOnlineCandidates,
+      })),
+    },
+  };
+}
+
+/**
  * Stage 2: Python code_execution으로 충족률 검산 및 보완 수강 처방 JSON 생성
  * - 공식 제약 준수: tools에는 code_execution 단독만 지정 (file_search 결합 금지)
- * - Zero-PII 원칙: 학생 실명·내신 성적은 절대 전송하지 않고 익명 ID와 과목명만 전송
+ * - Zero-PII 원칙: 학생 실명·내신 성적·교사 메모는 절대 전송하지 않음
  */
 export async function runStage2CodeExecutionPrescription(params: {
   apiKey: string;
@@ -118,57 +199,23 @@ export async function runStage2CodeExecutionPrescription(params: {
   } = params;
 
   const ai = createGeminiClient(apiKey);
-
-  // Zero-PII payload: 오직 익명 코드, 정규화된 과목명, 학교 개설 과목, 가이드북 기준, 로컬 매칭 수치만 전달
-  const zeroPiiPayload = {
+  const zeroPiiPayload = buildStage2ZeroPiiPayload({
     studentAnonId,
     targetMajor,
-    curriculum: localMatch.curriculum,
-    normalizedStudentSubjects: localMatch.normalizedSubjects.map((s) => ({
-      raw: s.raw,
-      canonical2015: s.canonicalName2015,
-      equivalent2022: s.equivalentNames2022,
-    })),
     schoolOfferedSubjects,
-    extractedRequirements: stage1.universities.map((u) => ({
-      universityName: u.universityName,
-      departmentName: u.departmentName,
-      foundInGuide: u.foundInGuide,
-      coreRecommended: u.coreRecommended,
-      recommended: u.recommended,
-      exactRuleText: u.exactRuleText,
-    })),
-    localMatchResult: {
-      averageCoreRate: localMatch.averageCoreRate,
-      averageOverallRate: localMatch.averageOverallRate,
-      topMissingCoreSubjects: localMatch.topMissingCoreSubjects,
-      universities: localMatch.universityResults.map((u) => ({
-        universityName: u.universityName,
-        departmentName: u.departmentName,
-        foundInGuide: u.foundInGuide,
-        coreMatchedCount: u.coreMatchedCount,
-        coreTotalCount: u.coreTotalCount,
-        coreFulfillmentRate: u.coreFulfillmentRate,
-        recommendedMatchedCount: u.recommendedMatchedCount,
-        recommendedTotalCount: u.recommendedTotalCount,
-        overallFulfillmentRate: u.overallFulfillmentRate,
-        missingCoreSubjects: u.missingCoreSubjects,
-        missingRecommendedSubjects: u.missingRecommendedSubjects,
-        inSchoolSupplementCandidates: u.inSchoolSupplementCandidates,
-        jointOrOnlineCandidates: u.jointOrOnlineCandidates,
-      })),
-    },
-  };
+    stage1,
+    localMatch,
+  });
 
-  const prompt = `익명 학생(${studentAnonId})의 이수·선택 예정 과목과 대학별 권장 과목 대조 결과를 바탕으로
-Python code_execution을 실행해 대학별 핵심권장 충족률과 전체 권장 충족률을 100% 정밀 검산하고,
-누락된 핵심권장/권장 과목을
+  const prompt = `익명 학생(${studentAnonId})의 이수 완료·수강 예정 과목과 대학별 권장 과목 대조 결과(2022 분할 과목 50%/100% 엄격 판정 적용)를 바탕으로
+Python code_execution을 실행해 대학별 핵심권장 충족률과 전체 권장 충족률을 정밀 검산하고,
+누락되거나 부분 충족(예: 역학과 에너지만 이수하고 전자기와 양자 미이수)된 과목을
 ① 우리 학교 개설 과목(schoolOfferedSubjects)에서 보완할 수 있는지(route: "IN_SCHOOL"),
 ② 우리 학교 미개설 과목이라 시도교육청 공동교육과정(route: "JOINT_CURRICULUM") 또는 온라인학교(route: "ONLINE_SCHOOL")로 이수해야 하는지
 구체적이고 현실적인 고교 진학 상담용 수강 전략을 JSON으로 작성해줘.
 
 [작성 규칙]
-- 반드시 Python 코드를 실행해 각 대학별 충족률과 누락 과목 빈도 우선순위를 검산할 것.
+- 반드시 Python 코드를 실행해 각 대학별 충족률(coreEarnedCredits / coreTotalCount * 100)과 누락 과목 빈도 우선순위를 검산할 것.
 - foundInGuide가 false인 대학은 verifiedMetrics에 포함하되 statusLabel을 "가이드북 미수록"으로 표기할 것.
 - counselingSummary는 교사가 학생·학부모에게 그대로 읽어줄 수 있는 따뜻하고 명확한 3~4문장 한국어로 작성할 것.
 
@@ -196,7 +243,6 @@ ${JSON.stringify(zeroPiiPayload)}`;
       onStatus?.(`요청 한도 감지(${fromModel}) → ${toModel} 모델로 자동 전환 중...`),
   );
 
-  // code_execution 실제 실행 여부 및 결과 요약 추출
   let usedCodeExecution = false;
   const execResults: string[] = [];
   for (const step of interaction.steps ?? []) {
@@ -206,7 +252,7 @@ ${JSON.stringify(zeroPiiPayload)}`;
       usedCodeExecution = true;
       const resultText = (step as { result?: string }).result;
       if (typeof resultText === 'string' && resultText.trim()) {
-        execResults.push(resultText.trim().slice(0, 300));
+        execResults.push(resultText.trim().slice(0, 600));
       }
     }
   }
@@ -261,6 +307,8 @@ export function buildDeterministicPrescription(
       let keyAction = '현재 선택 과목 조합으로 교과 이수 적합성 우수';
       if (u.missingCoreSubjects.length > 0) {
         keyAction = `핵심권장 누락(${u.missingCoreSubjects.join(', ')}) 우선 보완 필요`;
+      } else if (u.partialCoreSubjects.length > 0) {
+        keyAction = `2022 분할 과목 부분 충족(${u.partialCoreSubjects[0]}) — 잔여 분할 과목 추가 권장`;
       } else if (u.missingRecommendedSubjects.length > 0) {
         keyAction = `권장 과목(${u.missingRecommendedSubjects.slice(0, 2).join(', ')}) 추가 이수 시 경쟁력 상승`;
       }
@@ -276,44 +324,47 @@ export function buildDeterministicPrescription(
     },
   );
 
-  // 누락 과목별 대상 대학 매핑
+  // 누락 및 분할 잔여 과목별 대상 대학 매핑
   const subjectToUnivs = new Map<
     string,
-    { univs: Set<string>; isCore: boolean; inSchool: boolean }
+    { univs: Set<string>; isCore: boolean; inSchool: boolean; isSplitSibling: boolean }
   >();
 
   for (const u of localMatch.universityResults) {
     if (!u.foundInGuide) continue;
     const inSchoolSet = new Set(u.inSchoolSupplementCandidates);
 
-    for (const ev of u.coreEvaluations) {
-      if (ev.matched) continue;
-      for (const cand of ev.missingCandidates) {
-        const prev = subjectToUnivs.get(cand) ?? {
-          univs: new Set<string>(),
-          isCore: true,
-          inSchool: inSchoolSet.has(cand),
-        };
-        prev.univs.add(u.universityName);
-        prev.isCore = true;
-        subjectToUnivs.set(cand, prev);
-      }
-    }
+    const collect = (
+      evals: typeof u.coreEvaluations,
+      isCore: boolean,
+    ) => {
+      for (const ev of evals) {
+        if (ev.matched) continue;
+        const targets =
+          ev.partialMatched && ev.missingSplitSiblings.length > 0
+            ? ev.missingSplitSiblings.map((s) => ({ name: s, split: true }))
+            : ev.missingCandidates.map((s) => ({ name: s, split: false }));
 
-    for (const ev of u.recommendedEvaluations) {
-      if (ev.matched) continue;
-      for (const cand of ev.missingCandidates) {
-        if (subjectToUnivs.has(cand)) {
-          subjectToUnivs.get(cand)!.univs.add(u.universityName);
-        } else {
-          subjectToUnivs.set(cand, {
-            univs: new Set<string>([u.universityName]),
-            isCore: false,
-            inSchool: inSchoolSet.has(cand),
-          });
+        for (const item of targets) {
+          const prev = subjectToUnivs.get(item.name);
+          if (prev) {
+            prev.univs.add(u.universityName);
+            if (isCore) prev.isCore = true;
+            if (item.split) prev.isSplitSibling = true;
+          } else {
+            subjectToUnivs.set(item.name, {
+              univs: new Set<string>([u.universityName]),
+              isCore,
+              inSchool: inSchoolSet.has(item.name),
+              isSplitSibling: item.split,
+            });
+          }
         }
       }
-    }
+    };
+
+    collect(u.coreEvaluations, true);
+    collect(u.recommendedEvaluations, false);
   }
 
   const prescriptions: CoursePrescriptionItem[] = Array.from(subjectToUnivs.entries())
@@ -329,14 +380,18 @@ export function buildDeterministicPrescription(
         : index % 2 === 0
           ? 'JOINT_CURRICULUM'
           : 'ONLINE_SCHOOL';
+      const splitHint = info.isSplitSibling
+        ? ' (2022 분할 과목 완전 동등 충족을 위한 잔여 과목)'
+        : '';
+
       return {
         subject,
         priority: info.isCore ? 'CRITICAL' : 'RECOMMENDED',
         route,
         targetUniversities,
         rationale: info.inSchool
-          ? `${targetUniversities.join(', ')} 지원 시 ${info.isCore ? '핵심권장' : '권장'} 과목이며 본교 교육과정에 개설되어 있어 교내 수강신청으로 즉시 보완 가능합니다.`
-          : `${targetUniversities.join(', ')} 지원 시 ${info.isCore ? '핵심권장' : '권장'} 과목이나 본교 미개설 과목이므로 시도교육청 ${route === 'JOINT_CURRICULUM' ? '공동교육과정(거점학교)' : '온라인학교'} 수강이 권장됩니다.`,
+          ? `${targetUniversities.join(', ')} 지원 시 ${info.isCore ? '핵심권장' : '권장'} 대상${splitHint}이며 본교 교육과정에 개설되어 있어 교내 수강신청으로 보완 가능합니다.`
+          : `${targetUniversities.join(', ')} 지원 시 ${info.isCore ? '핵심권장' : '권장'} 대상${splitHint}이나 본교 미개설이므로 시도교육청 ${route === 'JOINT_CURRICULUM' ? '공동교육과정(거점학교)' : '온라인학교'} 이수가 권장됩니다.`,
         suggestedTiming: info.inSchool
           ? '다음 학기 본교 수강신청 변경 기간'
           : '다음 학기 교육청 공동교육과정·온라인학교 모집 일정',
@@ -345,22 +400,28 @@ export function buildDeterministicPrescription(
 
   const criticalCount = prescriptions.filter((p) => p.priority === 'CRITICAL').length;
   const externalCount = prescriptions.filter((p) => p.route !== 'IN_SCHOOL').length;
+  const plannedGain = localMatch.averageCoreRate - localMatch.completedOnlyAverageCoreRate;
+
+  const plannedClause =
+    plannedGain > 0
+      ? ` 현재 이수 완료 기준(${localMatch.completedOnlyAverageCoreRate}%) 대비 수강 예정 과목을 모두 이수하면 ${localMatch.averageCoreRate}%(+${plannedGain}%p)로 상승합니다.`
+      : '';
 
   const counselingSummary =
     criticalCount === 0
-      ? `${localMatch.studentAnonId} 학생은 "${localMatch.targetMajor}" 계열 주요 대학의 핵심권장 과목을 평균 ${localMatch.averageCoreRate}%로 안정적으로 충족하고 있습니다. 현재 이수 계획을 유지하면서 진로 선택 과목 세특(세부능력 및 특기사항)의 전공 연계 심화 탐구에 집중하면 학생부종합전형 경쟁력을 극대화할 수 있습니다.`
-      : `${localMatch.studentAnonId} 학생의 "${localMatch.targetMajor}" 계열 평균 핵심권장 충족률은 ${localMatch.averageCoreRate}%로, 총 ${criticalCount}개 핵심 보완 후보 과목이 확인되었습니다. ${
+      ? `${localMatch.studentAnonId} 학생은 "${localMatch.targetMajor}" 계열 주요 대학의 핵심권장 과목을 평균 ${localMatch.averageCoreRate}%로 안정 충족하고 있습니다.${plannedClause} 현재 트랙을 유지하며 전공 연계 심화 세특 탐구에 집중하는 전략을 권장합니다.`
+      : `${localMatch.studentAnonId} 학생의 "${localMatch.targetMajor}" 계열 평균 핵심권장 충족률은 엄격 판정 기준 ${localMatch.averageCoreRate}%이며, 총 ${criticalCount}개 핵심 보완(분할 잔여 포함) 과목이 도출되었습니다.${plannedClause} ${
           externalCount > 0
-            ? `이 중 ${externalCount}개 과목은 본교 미개설 상태이므로 시도교육청 공동교육과정 또는 온라인학교를 통해 선제적으로 이수 계획을 수립할 필요가 있습니다.`
-            : '누락 과목은 모두 본교 개설 과목이므로 다음 학기 수강 정정 기간에 우선 반영하시길 권장합니다.'
+            ? `이 중 ${externalCount}개 과목은 본교 미개설 상태이므로 시도교육청 공동교육과정·온라인학교 신청 일정을 선제적으로 확인해야 합니다.`
+            : '보완 대상 과목은 모두 본교 개설 과목이므로 다음 학기 수강 정정 기간에 우선 반영해 주세요.'
         }`;
 
   const nextSemesterPlan =
     prescriptions.length === 0
       ? [
-          '현재 선택 과목 조합 유지 및 수강신청 최종 확정 확인',
+          '현재 이수 완료 및 수강 예정 과목 조합 유지 및 최종 확정',
           '이수 중인 핵심권장 과목 세특에 전공 연계 심화 탐구 보고서 반영',
-          '목표 대학 최신 입학전형 시행계획 및 학과별 변경 사항 최종 점검',
+          '목표 대학 최신 입학전형 시행계획 및 모집단위 변경 사항 점검',
         ]
       : prescriptions.slice(0, 4).map((p) =>
           p.route === 'IN_SCHOOL'
@@ -370,15 +431,20 @@ export function buildDeterministicPrescription(
 
   const alternativePathNote =
     externalCount > 0
-      ? '학교 미개설 과목은 시도교육청 고교학점제 포털(공동교육과정·온라인학교)에서 신청하여 이수할 수 있으며, 시간표 충돌 등으로 이수가 불가능한 경우 교내 유사 교과 세특·창의적 체험활동에서 해당 단원 핵심 개념 탐구 기록을 남기는 것이 대입 서류평가에 유리합니다.'
-      : '필요 과목이 모두 교내에 개설되어 있어 공동교육과정 없이 본교 교육과정 내에서 완결성 있는 이수 트랙을 구성할 수 있습니다.';
+      ? '학교 미개설 과목은 시도교육청 고교학점제 포털(공동교육과정·온라인학교)에서 신청하여 이수할 수 있으며, 시간표 충돌 등으로 이수가 어려운 경우 교내 유사 교과 세특·창의적 체험활동에서 해당 단원 핵심 개념 탐구 기록을 보완하는 것이 유리합니다.'
+      : '보완이 필요한 과목이 모두 교내에 개설되어 있어 공동교육과정 없이 본교 교육과정 내에서 완결성 있는 트랙 구성이 가능합니다.';
+
+  const localLogLines = verifiedMetrics.map(
+    (m) =>
+      `${m.universityName} ${m.departmentName}: 핵심 ${m.verifiedCoreRate}% / 전체 ${m.verifiedOverallRate}% (${m.statusLabel})`,
+  );
 
   return {
     studentAnonId: localMatch.studentAnonId,
     targetMajor: localMatch.targetMajor,
     generatedAt: new Date().toISOString(),
     usedCodeExecution: false,
-    codeExecutionSummary: '로컬 결정론적 대조 엔진(subjectMatcher) 검산 완료 (API 키 연결 시 Gemini Code Execution 추가 검산 활성화)',
+    codeExecutionSummary: `[로컬 결정론적 엄격 매처 검산 로그]\n${localLogLines.join('\n')}`,
     verifiedMetrics,
     prescriptions,
     counselingSummary,

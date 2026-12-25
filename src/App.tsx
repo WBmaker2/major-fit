@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import {
   AlertCircle,
+  Clock,
   Compass,
   FileSpreadsheet,
   FileText,
@@ -10,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { ApiSettingsDialog } from './components/ApiSettingsDialog';
+import { CounselHistoryDrawer } from './components/CounselHistoryDrawer';
 import { GuidebookVaultPanel } from './components/GuidebookVaultPanel';
 import { StudentSubjectPicker } from './components/StudentSubjectPicker';
 import { ClassCounselTableTab } from './components/tabs/ClassCounselTableTab';
@@ -26,6 +28,7 @@ const TABS: Array<{ id: WorkspaceTab; label: string; Icon: typeof LayoutGrid }> 
 export function App() {
   const mf = useMajorFit();
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   const handleTabKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
@@ -79,11 +82,25 @@ export function App() {
           <div className="flex flex-wrap items-center gap-2">
             <span
               className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-800"
-              title="학생 실명·내신 성적은 API로 절대 전송되지 않습니다."
+              title="학생 실명·내신 성적·상담 메모는 API로 절대 전송되지 않습니다."
             >
               <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
               Zero-PII 보호
             </span>
+
+            <button
+              type="button"
+              onClick={() => setHistoryOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+            >
+              <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+              상담 이력
+              {mf.recentReports.length > 0 && (
+                <span className="rounded-full bg-slate-100 px-1.5 py-0.2 text-[10px] font-bold tabular-nums text-slate-700">
+                  {mf.recentReports.length}
+                </span>
+              )}
+            </button>
 
             <button
               type="button"
@@ -135,16 +152,21 @@ export function App() {
         </div>
       )}
 
-      {/* 2-Column 메인 워크스페이스 (좌측 35% 입력/서고 · 우측 65% 3-Tab 대시보드) */}
-      <main className="mx-auto grid max-w-[1440px] gap-5 px-4 py-5 sm:px-6 lg:grid-cols-[minmax(330px,36%)_1fr] lg:items-start">
+      {/* 2-Column 메인 워크스페이스 */}
+      <main className="mx-auto grid max-w-[1440px] gap-5 px-4 py-5 sm:px-6 lg:grid-cols-[minmax(340px,36%)_1fr] lg:items-start">
         {/* 좌측 패널 */}
         <aside className="no-print space-y-4">
           <GuidebookVaultPanel
             hasApiKey={mf.hasApiKey}
+            storeName={mf.storeName}
             quota={mf.effectiveQuota}
             guidebooks={mf.guidebooks}
             cachedMajors={mf.cachedMajors}
+            guideYearFilter={mf.guideYearFilter}
             isUploading={mf.isUploading}
+            isSyncingStore={mf.isSyncingStore}
+            onChangeYearFilter={mf.setGuideYearFilter}
+            onSyncRemoteStore={mf.syncRemoteStore}
             onUploadPdf={mf.uploadGuidebook}
             onDeleteDoc={mf.removeGuidebook}
             onResetCache={mf.resetMajorCache}
@@ -219,6 +241,26 @@ export function App() {
                   isDiagnosing={mf.isDiagnosing}
                   mediaPreviews={mf.mediaPreviews}
                   loadingMediaId={mf.loadingMediaId}
+                  multiMajorItems={mf.multiMajorComparison.items}
+                  sharedCoreSubjects={mf.multiMajorComparison.sharedCoreSubjects}
+                  onSwitchPrimaryMajor={(nextMajor) => {
+                    const prevPrimary = mf.student.targetMajor;
+                    const nextSecondary = [
+                      prevPrimary,
+                      ...(mf.student.secondaryMajors ?? []).filter(
+                        (m) => m !== nextMajor,
+                      ),
+                    ]
+                      .filter((m) => m && m !== nextMajor)
+                      .slice(0, 2);
+                    const nextProfile = {
+                      ...mf.student,
+                      targetMajor: nextMajor,
+                      secondaryMajors: nextSecondary,
+                    };
+                    mf.setStudent(nextProfile);
+                    void mf.runDiagnosis({ overrideProfile: nextProfile });
+                  }}
                   onLoadCitationMedia={mf.loadCitationMedia}
                   onForceRefreshStage1={() =>
                     mf.runDiagnosis({ forceRefreshStage1: true })
@@ -236,7 +278,9 @@ export function App() {
                 <Prescription1pTab
                   report={mf.report}
                   includeLocalName={mf.includeLocalNameInExport}
+                  headerOptions={mf.reportHeaderOptions}
                   onToggleIncludeLocalName={mf.setIncludeLocalNameInExport}
+                  onChangeHeaderOptions={mf.updateReportHeaderOptions}
                   onDownloadHwpx={mf.downloadHwpxReport}
                 />
               )}
@@ -250,9 +294,13 @@ export function App() {
               {mf.activeTab === 'classTable' && (
                 <ClassCounselTableTab
                   items={mf.classResults}
+                  unmetDemands={mf.unmetDemands}
                   includeLocalName={mf.includeLocalNameInExport}
+                  batchZipProgress={mf.batchZipProgress}
                   onToggleIncludeLocalName={mf.setIncludeLocalNameInExport}
                   onDownloadCsv={mf.downloadClassCsv}
+                  onDownloadDemandCsv={mf.downloadUnmetDemandCsv}
+                  onDownloadBatchZip={mf.downloadBatchHwpxZip}
                   onInspectStudent={mf.openStudentFromClassTable}
                 />
               )}
@@ -269,6 +317,17 @@ export function App() {
         schoolOffered2015={mf.schoolOffered2015}
         schoolOffered2022={mf.schoolOffered2022}
         onSaveSchoolOffered={mf.updateSchoolOffered}
+        onExportSchoolCurriculum={mf.exportSchoolCurriculumFile}
+        onImportSchoolCurriculum={mf.importSchoolCurriculumFile}
+      />
+
+      <CounselHistoryDrawer
+        open={historyOpen}
+        onClose={() => setHistoryOpen(false)}
+        reports={mf.recentReports}
+        currentReportId={mf.report.id}
+        onSelectReport={mf.selectReportFromHistory}
+        onDeleteReport={mf.removeReportFromHistory}
       />
     </div>
   );

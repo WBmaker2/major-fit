@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Check,
+  Download,
   KeyRound,
   RotateCcw,
   School,
   ShieldCheck,
+  Upload,
   X,
 } from 'lucide-react';
 import {
@@ -23,6 +25,8 @@ interface ApiSettingsDialogProps {
   schoolOffered2015: string[];
   schoolOffered2022: string[];
   onSaveSchoolOffered: (curriculum: CurriculumVersion, subjects: string[]) => void;
+  onExportSchoolCurriculum: () => void;
+  onImportSchoolCurriculum: (file: File) => Promise<void>;
 }
 
 export function ApiSettingsDialog({
@@ -33,8 +37,11 @@ export function ApiSettingsDialog({
   schoolOffered2015,
   schoolOffered2022,
   onSaveSchoolOffered,
+  onExportSchoolCurriculum,
+  onImportSchoolCurriculum,
 }: ApiSettingsDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const jsonInputRef = useRef<HTMLInputElement>(null);
   const [draftKey, setDraftKey] = useState(apiKey);
   const [showKey, setShowKey] = useState(false);
   const [editCurriculum, setEditCurriculum] = useState<CurriculumVersion>('2022');
@@ -126,6 +133,13 @@ export function ApiSettingsDialog({
     setTimeout(() => setSavedNotice(false), 2000);
   };
 
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    await onImportSchoolCurriculum(file);
+    if (jsonInputRef.current) jsonInputRef.current.value = '';
+  };
+
   return (
     <dialog
       ref={dialogRef}
@@ -206,13 +220,13 @@ export function ApiSettingsDialog({
               <p>
                 API 키는 교사 기기의 브라우저(localStorage)에만 저장되며, Gemini API(
                 <code className="rounded bg-emerald-100 px-1 py-0.5">gemini-3.5-flash-lite</code>)에는
-                학생 실명·내신 등급이 절대 전송되지 않고 오직 익명 코드(예: S001)와 과목명 목록만 전달됩니다.
+                학생 실명·내신 등급·상담 메모가 절대 전송되지 않고 오직 익명 코드(예: S001)와 과목명 목록만 전달됩니다.
               </p>
             </div>
           </div>
         </section>
 
-        {/* 2. 우리 학교 개설 과목 설정 */}
+        {/* 2. 우리 학교 개설 과목 설정 + JSON 팀 공유 */}
         <section className="space-y-3 border-t border-slate-200 pt-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -221,7 +235,7 @@ export function ApiSettingsDialog({
                 우리 학교 교육과정 개설 과목표
               </h2>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
               <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs">
                 <button
                   type="button"
@@ -253,6 +267,38 @@ export function ApiSettingsDialog({
               >
                 <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                 일반고 기본값
+              </button>
+            </div>
+          </div>
+
+          {/* 학교 교육과정 JSON 공유 바 */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-200 bg-blue-50/60 px-3 py-2 text-xs">
+            <span className="text-blue-900">
+              진로부장이 학교 개설 과목표를 JSON으로 내보내 전 학년 담임교사와 공유할 수 있습니다.
+            </span>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <input
+                ref={jsonInputRef}
+                type="file"
+                accept="application/json,.json"
+                onChange={handleImportFile}
+                className="hidden"
+              />
+              <button
+                type="button"
+                onClick={onExportSchoolCurriculum}
+                className="inline-flex items-center gap-1 rounded-md border border-blue-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-blue-800 hover:bg-blue-50"
+              >
+                <Download className="h-3 w-3" aria-hidden="true" />
+                JSON 내보내기
+              </button>
+              <button
+                type="button"
+                onClick={() => jsonInputRef.current?.click()}
+                className="inline-flex items-center gap-1 rounded-md bg-blue-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-blue-800"
+              >
+                <Upload className="h-3 w-3" aria-hidden="true" />
+                JSON 불러오기
               </button>
             </div>
           </div>
