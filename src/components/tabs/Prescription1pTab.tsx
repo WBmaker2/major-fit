@@ -1,0 +1,363 @@
+import {
+  Building2,
+  CheckCircle2,
+  Code2,
+  FileDown,
+  Globe,
+  Printer,
+  School,
+  Sparkles,
+} from 'lucide-react';
+import type {
+  CoursePrescriptionItem,
+  FitDiagnosisReport,
+  SupplementRoute,
+} from '../../types/majorFit';
+
+interface Prescription1pTabProps {
+  report: FitDiagnosisReport;
+  includeLocalName: boolean;
+  onToggleIncludeLocalName: (next: boolean) => void;
+  onDownloadHwpx: () => Promise<void>;
+}
+
+function getRouteMeta(route: SupplementRoute) {
+  switch (route) {
+    case 'IN_SCHOOL':
+      return {
+        label: '교내 개설 선택 보완',
+        badgeClass: 'bg-blue-50 text-blue-800 border-blue-200',
+        Icon: School,
+      };
+    case 'JOINT_CURRICULUM':
+      return {
+        label: '공동교육과정 (거점학교)',
+        badgeClass: 'bg-violet-50 text-violet-800 border-violet-200',
+        Icon: Building2,
+      };
+    case 'ONLINE_SCHOOL':
+      return {
+        label: '시도교육청 온라인학교',
+        badgeClass: 'bg-teal-50 text-teal-800 border-teal-200',
+        Icon: Globe,
+      };
+  }
+}
+
+function PrescriptionCard({ item }: { item: CoursePrescriptionItem }) {
+  const route = getRouteMeta(item.route);
+  const RouteIcon = route.Icon;
+
+  return (
+    <div className="rounded-lg border border-slate-200 bg-white p-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <span
+            className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+              item.priority === 'CRITICAL'
+                ? 'bg-rose-50 text-rose-800 ring-1 ring-rose-200'
+                : 'bg-amber-50 text-amber-800 ring-1 ring-amber-200'
+            }`}
+          >
+            {item.priority === 'CRITICAL' ? '핵심 우선' : '권장 보완'}
+          </span>
+          <span className="text-sm font-bold text-slate-900">{item.subject}</span>
+        </div>
+        <span
+          className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium ${route.badgeClass}`}
+        >
+          <RouteIcon className="h-3 w-3" aria-hidden="true" />
+          {route.label}
+        </span>
+      </div>
+      <p className="mt-2 text-xs leading-relaxed text-slate-600">
+        {item.rationale}
+      </p>
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+        <span>대상 대학: {item.targetUniversities.join(', ') || '-'}</span>
+        <span className="font-medium text-slate-700">권장 시기: {item.suggestedTiming}</span>
+      </div>
+    </div>
+  );
+}
+
+export function Prescription1pTab({
+  report,
+  includeLocalName,
+  onToggleIncludeLocalName,
+  onDownloadHwpx,
+}: Prescription1pTabProps) {
+  const { stage2, localMatch, student, stage1 } = report;
+
+  const inSchoolItems = stage2.prescriptions.filter((p) => p.route === 'IN_SCHOOL');
+  const externalItems = stage2.prescriptions.filter((p) => p.route !== 'IN_SCHOOL');
+
+  const studentDisplayLabel =
+    includeLocalName && student.localDisplayName?.trim()
+      ? `${student.localDisplayName.trim()} (${student.anonId})`
+      : student.anonId;
+
+  const formattedDate = new Date(report.createdAt).toLocaleDateString('ko-KR', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  });
+
+  return (
+    <div className="space-y-5">
+      {/* 출력 액션 바 (인쇄 제외) */}
+      <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${
+              stage2.usedCodeExecution
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                : 'border-slate-200 bg-white text-slate-700'
+            }`}
+          >
+            <Code2 className="h-3.5 w-3.5" aria-hidden="true" />
+            {stage2.usedCodeExecution
+              ? 'Gemini Python Code Execution 검산 완료'
+              : '로컬 결정론적 대조 엔진 검산 완료'}
+          </span>
+
+          <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-slate-700">
+            <input
+              type="checkbox"
+              checked={includeLocalName}
+              onChange={(e) => onToggleIncludeLocalName(e.target.checked)}
+              className="h-3.5 w-3.5 rounded border-slate-300 text-blue-700"
+            />
+            출력물에 로컬 실명 재결합
+          </label>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onDownloadHwpx}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-800"
+          >
+            <FileDown className="h-4 w-4" aria-hidden="true" />
+            1p 상담 리포트 .hwpx
+          </button>
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+          >
+            <Printer className="h-4 w-4" aria-hidden="true" />
+            A4 인쇄
+          </button>
+        </div>
+      </div>
+
+      {/* 보완 수강 처방 (교내 vs 공동교육과정/온라인학교) - 화면용 */}
+      <div className="no-print grid gap-4 md:grid-cols-2">
+        <section className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+          <div className="flex items-center justify-between">
+            <h3 className="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
+              <School className="h-4 w-4 text-blue-700" aria-hidden="true" />
+              교내 개설 보완 수강 추천
+            </h3>
+            <span className="text-xs font-medium tabular-nums text-slate-500">
+              {inSchoolItems.length}건
+            </span>
+          </div>
+          <div className="mt-3 space-y-2.5">
+            {inSchoolItems.length === 0 ? (
+              <div className="rounded-lg border border-dashed border-slate-200 bg-white p-3.5 text-xs text-slate-500">
+                교내 추가 수강이 필요한 누락 과목이 없습니다.
+              </div>
+            ) : (
+              inSchoolItems.map((item) => (
+                <PrescriptionCard key={`in-${item.subject}`} item={item} />
+              ))
+            )}
+          </div>
+        </section>
+
+        <section className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+          <div className="flex items-center justify-between">
+            <h3 className="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
+              <Building2 className="h-4 w-4 text-violet-700" aria-hidden="true" />
+              공동교육과정 · 온라인학교 보완
+            </h3>
+            <span className="text-xs font-medium tabular-nums text-slate-500">
+              {externalItems.length}건
+            </span>
+          </div>
+          <div className="mt-3 space-y-2.5">
+            {externalItems.length === 0 ? (
+              <div className="rounded-lg border border-dashed border-slate-200 bg-white p-3.5 text-xs text-slate-500">
+                우리 학교 미개설로 인해 외부 보완이 필요한 과목이 없습니다.
+              </div>
+            ) : (
+              externalItems.map((item) => (
+                <PrescriptionCard key={`ext-${item.subject}`} item={item} />
+              ))
+            )}
+          </div>
+        </section>
+      </div>
+
+      {/* A4 1페이지 진학 상담 리포트 인쇄 미리보기 시트 */}
+      <section
+        aria-label="1페이지 A4 상담 리포트 미리보기"
+        className="print-only-sheet rounded-xl border border-slate-300 bg-white p-6 shadow-xs"
+      >
+        <header className="border-b-2 border-slate-900 pb-3">
+          <div className="flex items-end justify-between gap-2">
+            <div>
+              <h2 className="text-lg font-bold tracking-tight text-slate-950">
+                고교 진로·진학 교과 이수 적합성 진단 리포트
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-600">
+                대학별 전공 연계 권장 과목 대조 및 보완 수강 처방 (A4 1페이지 상담용)
+              </p>
+            </div>
+            <span className="text-xs font-medium tabular-nums text-slate-600">
+              진단일 {formattedDate}
+            </span>
+          </div>
+        </header>
+
+        {/* 학생 정보 요약 표 */}
+        <div className="mt-4 grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-slate-300 bg-slate-300 text-xs sm:grid-cols-4">
+          <div className="bg-slate-100 px-3 py-2 font-semibold text-slate-700">학생 식별</div>
+          <div className="bg-white px-3 py-2 font-semibold text-slate-900">
+            {studentDisplayLabel}
+          </div>
+          <div className="bg-slate-100 px-3 py-2 font-semibold text-slate-700">희망 전공</div>
+          <div className="bg-white px-3 py-2 font-semibold text-blue-900">
+            {student.targetMajor}
+          </div>
+          <div className="bg-slate-100 px-3 py-2 font-semibold text-slate-700">적용 교육과정</div>
+          <div className="bg-white px-3 py-2 text-slate-800">{student.curriculum} 개정</div>
+          <div className="bg-slate-100 px-3 py-2 font-semibold text-slate-700">평균 충족률</div>
+          <div className="bg-white px-3 py-2 font-bold tabular-nums text-slate-900">
+            핵심 {localMatch.averageCoreRate}% · 전체 {localMatch.averageOverallRate}%
+          </div>
+        </div>
+
+        <div className="mt-2.5 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
+          <span className="font-semibold text-slate-900">이수·선택 과목: </span>
+          {student.completedSubjects.join(', ') || '미입력'}
+        </div>
+
+        {/* 대학별 충족 현황 표 */}
+        <div className="mt-4">
+          <h3 className="mb-1.5 text-xs font-bold text-slate-900">
+            1. 대학별 핵심권장·권장 과목 충족 현황
+          </h3>
+          <table className="w-full border-collapse border border-slate-300 text-xs">
+            <thead>
+              <tr className="bg-slate-100 text-slate-800">
+                <th className="border border-slate-300 px-2.5 py-1.5 text-left font-semibold">
+                  대학명
+                </th>
+                <th className="border border-slate-300 px-2.5 py-1.5 text-left font-semibold">
+                  모집단위 / 학과
+                </th>
+                <th className="border border-slate-300 px-2.5 py-1.5 text-center font-semibold">
+                  핵심충족
+                </th>
+                <th className="border border-slate-300 px-2.5 py-1.5 text-left font-semibold">
+                  누락 · 보완 과목
+                </th>
+                <th className="border border-slate-300 px-2.5 py-1.5 text-center font-semibold">
+                  충족률
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {localMatch.universityResults.slice(0, 6).map((u) => (
+                <tr key={`${u.universityName}-${u.departmentName}`}>
+                  <td className="border border-slate-300 px-2.5 py-1.5 font-semibold text-slate-900">
+                    {u.universityName}
+                  </td>
+                  <td className="border border-slate-300 px-2.5 py-1.5 text-slate-700">
+                    {u.departmentName}
+                  </td>
+                  <td className="border border-slate-300 px-2.5 py-1.5 text-center tabular-nums text-slate-800">
+                    {u.foundInGuide
+                      ? `${u.coreMatchedCount}/${u.coreTotalCount}`
+                      : '미수록'}
+                  </td>
+                  <td className="border border-slate-300 px-2.5 py-1.5 text-slate-700">
+                    {!u.foundInGuide ? (
+                      '모집요강 별도 확인'
+                    ) : u.missingCoreSubjects.length > 0 ? (
+                      <span className="font-medium text-rose-700">
+                        [핵심] {u.missingCoreSubjects.join(', ')}
+                      </span>
+                    ) : u.missingRecommendedSubjects.length > 0 ? (
+                      <span>[권장] {u.missingRecommendedSubjects.slice(0, 2).join(', ')}</span>
+                    ) : (
+                      <span className="font-medium text-emerald-700">누락 없음</span>
+                    )}
+                  </td>
+                  <td className="border border-slate-300 px-2.5 py-1.5 text-center font-bold tabular-nums">
+                    {u.foundInGuide ? `${u.coreFulfillmentRate}%` : '-'}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        {/* 종합 소견 및 다음 학기 체크리스트 */}
+        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+            <h3 className="flex items-center gap-1 text-xs font-bold text-slate-900">
+              <Sparkles className="h-3.5 w-3.5 text-blue-700" aria-hidden="true" />
+              2. 종합 진단 소견
+            </h3>
+            <p className="mt-1.5 text-xs leading-relaxed text-slate-700">
+              {stage2.counselingSummary}
+            </p>
+            <p className="mt-2 text-[11px] leading-relaxed text-slate-500">
+              ※ {stage2.alternativePathNote}
+            </p>
+          </div>
+
+          <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+            <h3 className="flex items-center gap-1 text-xs font-bold text-slate-900">
+              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-700" aria-hidden="true" />
+              3. 다음 학기 수강 보완 체크리스트
+            </h3>
+            <ul className="mt-1.5 space-y-1 text-xs text-slate-700">
+              {stage2.nextSemesterPlan.slice(0, 4).map((step, idx) => (
+                <li key={idx} className="leading-snug">
+                  {idx + 1}. {step}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+
+        {/* 교사 상담 소견란 + 원문 출처 */}
+        <div className="mt-4 rounded-lg border border-slate-300 p-3 text-xs">
+          <div className="font-bold text-slate-900">4. 교사 상담 소견</div>
+          <p className="mt-1 min-h-8 whitespace-pre-wrap text-slate-700">
+            {student.counselorMemo?.trim() ||
+              '학생·학부모 상담 시 추가 확인 사항 및 수강 정정 메모란'}
+          </p>
+        </div>
+
+        <footer className="mt-3 border-t border-slate-200 pt-2 text-[11px] text-slate-500">
+          <strong>원문 근거(file_citation):</strong>{' '}
+          {stage1.citations.length > 0
+            ? stage1.citations
+                .slice(0, 2)
+                .map(
+                  (c) =>
+                    `${c.fileName}${c.pageNumber ? ` (p.${c.pageNumber})` : ''}`,
+                )
+                .join(' / ')
+            : '체험용 샘플 기준 (실제 상담 시 공식 대학 가이드북 PDF 업로드 권장)'}
+        </footer>
+      </section>
+    </div>
+  );
+}
