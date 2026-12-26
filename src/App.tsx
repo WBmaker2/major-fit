@@ -7,9 +7,11 @@ import {
   FileText,
   KeyRound,
   LayoutGrid,
+  School,
   ShieldCheck,
   X,
 } from 'lucide-react';
+import { ApiKeyModal } from './components/ApiKeyModal';
 import { ApiSettingsDialog } from './components/ApiSettingsDialog';
 import { CounselHistoryDrawer } from './components/CounselHistoryDrawer';
 import { GuidebookOverrideEditor } from './components/GuidebookOverrideEditor';
@@ -29,6 +31,7 @@ const TABS: Array<{ id: WorkspaceTab; label: string; Icon: typeof LayoutGrid }> 
 
 export function App() {
   const mf = useMajorFit();
+  const [apiKeyModalOpen, setApiKeyModalOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [overrideEditorOpen, setOverrideEditorOpen] = useState(false);
@@ -111,15 +114,30 @@ export function App() {
 
             <button
               type="button"
-              onClick={() => setSettingsOpen(true)}
+              onClick={() => setApiKeyModalOpen(true)}
               className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
                 mf.hasApiKey
-                  ? 'border-blue-200 bg-blue-50 text-blue-800 hover:bg-blue-100'
-                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                  ? mf.isPublicPcMode
+                    ? 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
+                    : 'border-blue-300 bg-blue-50 text-blue-800 hover:bg-blue-100'
+                  : 'border-blue-700 bg-blue-700 text-white hover:bg-blue-800'
               }`}
             >
               <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
-              {mf.hasApiKey ? 'API 연결됨 · 학교 과목 설정' : 'API 키 · 학교 과목 · 백업'}
+              {mf.hasApiKey
+                ? mf.isPublicPcMode
+                  ? 'API 임시 연결 (미저장)'
+                  : 'API 연결됨'
+                : 'API 키 입력'}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSettingsOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+            >
+              <School className="h-3.5 w-3.5" aria-hidden="true" />
+              학교 과목 · 백업
             </button>
           </div>
         </div>
@@ -177,7 +195,7 @@ export function App() {
             onUploadPdf={mf.uploadGuidebook}
             onDeleteDoc={mf.removeGuidebook}
             onResetCache={mf.resetMajorCache}
-            onOpenSettings={() => setSettingsOpen(true)}
+            onOpenSettings={() => setApiKeyModalOpen(true)}
           />
 
           <StudentSubjectPicker
@@ -330,11 +348,18 @@ export function App() {
         </section>
       </main>
 
+      <ApiKeyModal
+        open={apiKeyModalOpen}
+        onClose={() => setApiKeyModalOpen(false)}
+        apiKey={mf.apiKey}
+        isPublicPcMode={mf.isPublicPcMode}
+        onSaveApiKey={mf.updateApiKey}
+        onClearApiKey={mf.clearApiKey}
+      />
+
       <ApiSettingsDialog
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
-        apiKey={mf.apiKey}
-        onSaveApiKey={mf.updateApiKey}
         schoolOffered2015={mf.schoolOffered2015}
         schoolOffered2022={mf.schoolOffered2022}
         onSaveSchoolOffered={mf.updateSchoolOffered}

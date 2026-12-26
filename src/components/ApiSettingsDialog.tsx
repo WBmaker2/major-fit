@@ -1,13 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  Check,
   ClipboardPaste,
   Download,
   HardDriveDownload,
-  KeyRound,
   RotateCcw,
   School,
-  ShieldCheck,
   Upload,
   X,
 } from 'lucide-react';
@@ -22,8 +19,6 @@ import type { CurriculumVersion } from '../types/majorFit';
 interface ApiSettingsDialogProps {
   open: boolean;
   onClose: () => void;
-  apiKey: string;
-  onSaveApiKey: (key: string) => void;
   schoolOffered2015: string[];
   schoolOffered2022: string[];
   onSaveSchoolOffered: (curriculum: CurriculumVersion, subjects: string[]) => void;
@@ -37,8 +32,6 @@ interface ApiSettingsDialogProps {
 export function ApiSettingsDialog({
   open,
   onClose,
-  apiKey,
-  onSaveApiKey,
   schoolOffered2015,
   schoolOffered2022,
   onSaveSchoolOffered,
@@ -51,16 +44,9 @@ export function ApiSettingsDialog({
   const dialogRef = useRef<HTMLDialogElement>(null);
   const jsonInputRef = useRef<HTMLInputElement>(null);
   const backupInputRef = useRef<HTMLInputElement>(null);
-  const [draftKey, setDraftKey] = useState(apiKey);
-  const [showKey, setShowKey] = useState(false);
   const [editCurriculum, setEditCurriculum] = useState<CurriculumVersion>('2022');
-  const [savedNotice, setSavedNotice] = useState(false);
   const [showOfferedPaste, setShowOfferedPaste] = useState(false);
   const [offeredPasteText, setOfferedPasteText] = useState('');
-
-  useEffect(() => {
-    setDraftKey(apiKey);
-  }, [apiKey, open]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -132,12 +118,6 @@ export function ApiSettingsDialog({
     );
   };
 
-  const handleSaveKey = () => {
-    onSaveApiKey(draftKey);
-    setSavedNotice(true);
-    setTimeout(() => setSavedNotice(false), 2000);
-  };
-
   const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -160,9 +140,9 @@ export function ApiSettingsDialog({
     >
       <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
         <div className="flex items-center gap-2.5">
-          <KeyRound className="h-5 w-5 text-blue-700" aria-hidden="true" />
+          <School className="h-5 w-5 text-blue-700" aria-hidden="true" />
           <h1 id="settings-dialog-title" className="text-base font-semibold text-slate-900">
-            API 키 · 우리 학교 개설 과목 · 전체 백업 설정
+            우리 학교 개설 과목표 &amp; 전체 데이터 백업 설정
           </h1>
         </div>
         <button
@@ -176,70 +156,8 @@ export function ApiSettingsDialog({
       </div>
 
       <div className="max-h-[calc(88vh-130px)] space-y-6 overflow-y-auto px-6 py-5">
-        {/* 1. BYOK API Key */}
+        {/* 1. 우리 학교 개설 과목 설정 + 편제표 붙여넣기 + JSON 공유 */}
         <section className="space-y-3">
-          <div className="flex items-center justify-between">
-            <label htmlFor="gemini-api-key-input" className="text-sm font-semibold text-slate-900">
-              Google AI Studio API 키 (BYOK)
-            </label>
-            <a
-              href="https://aistudio.google.com/apikey"
-              target="_blank"
-              rel="noreferrer"
-              className="text-xs font-medium text-blue-700 underline underline-offset-2 hover:text-blue-900"
-            >
-              무료 API 키 발급 바로가기
-            </a>
-          </div>
-
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <input
-              id="gemini-api-key-input"
-              type={showKey ? 'text' : 'password'}
-              value={draftKey}
-              onChange={(e) => setDraftKey(e.target.value)}
-              placeholder="AIzaSy... (브라우저 localStorage에만 저장)"
-              autoComplete="off"
-              className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none"
-            />
-            <button
-              type="button"
-              onClick={() => setShowKey((prev) => !prev)}
-              className="rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100"
-            >
-              {showKey ? '숨기기' : '표시'}
-            </button>
-            <button
-              type="button"
-              onClick={handleSaveKey}
-              className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-blue-700 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-800"
-            >
-              {savedNotice ? (
-                <>
-                  <Check className="h-4 w-4" aria-hidden="true" />
-                  저장됨
-                </>
-              ) : (
-                '키 저장'
-              )}
-            </button>
-          </div>
-
-          <div className="flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs text-emerald-900">
-            <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" aria-hidden="true" />
-            <div className="space-y-1 leading-relaxed">
-              <p className="font-semibold">Zero-PII 개인정보 보호 원칙 적용</p>
-              <p>
-                API 키는 교사 기기의 브라우저(localStorage)에만 저장되며, Gemini API(
-                <code className="rounded bg-emerald-100 px-1 py-0.5">gemini-3.5-flash-lite</code>)에는
-                학생 실명·내신 등급·상담 메모가 절대 전송되지 않습니다.
-              </p>
-            </div>
-          </div>
-        </section>
-
-        {/* 2. 우리 학교 개설 과목 설정 + 편제표 붙여넣기 + JSON 공유 */}
-        <section className="space-y-3 border-t border-slate-200 pt-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <School className="h-4 w-4 text-blue-700" aria-hidden="true" />
@@ -400,7 +318,7 @@ export function ApiSettingsDialog({
           </div>
         </section>
 
-        {/* 3. 전체 로컬 데이터 백업 / 복원 (PC 교체·이관용) */}
+        {/* 2. 전체 로컬 데이터 백업 / 복원 (PC 교체·이관용) */}
         <section className="space-y-2.5 border-t border-slate-200 pt-5">
           <div className="flex items-center gap-2">
             <HardDriveDownload className="h-4 w-4 text-slate-700" aria-hidden="true" />

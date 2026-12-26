@@ -68,3 +68,63 @@ export async function withModelFallback<T>(
     ? lastError
     : new Error('Gemini API 호출 중 알 수 없는 오류가 발생했습니다.');
 }
+
+export interface ApiKeyTestResult {
+  ok: boolean;
+  modelUsed?: string;
+  latencyMs: number;
+  message: string;
+}
+
+/**
+ * 입력된 Google AI Studio API 키로 가벼운 핑 호출을 수행해 실제 연결 유효성을 검증합니다.
+ */
+export async function testGeminiApiKey(apiKey: string): Promise<ApiKeyTestResult> {
+  const trimmed = apiKey.trim();
+  const startedAt = Date.now();
+  if (!trimmed) {
+    return {
+      ok: false,
+      latencyMs: 0,
+      message: 'API 키를 먼저 입력해 주세요.',
+    };
+  }
+
+  try {
+    const ai = createGeminiClient(trimmed);
+    const { result: interaction, modelUsed } = await withModelFallback(
+      async (model) =>
+        ai.interactions.create({
+          model,
+          input: 'Reply with OK only.',
+          generation_config: { thinking_level: 'minimal' },
+          store: false,
+        }),
+    );
+
+    const latencyMs = Math.max(1, Date.now() - startedAt);
+    const reply = (interaction.output_text ?? '').trim();
+    return {
+      ok: true,
+      modelUsed,
+      latencyMs,
+      message: `연결 성공 (${modelUsed} · ${latencyMs}ms${reply ? ` · 응답: "${reply.slice(0, 20)}"` : ''})`,
+    };
+  } catch (err) {
+    const latencyMs = Math.max(1, Date.now() - startedAt);
+    const rawMsg = err instanceof Error ? err.message : String(err);
+    const lower = rawMsg.toLowerCase();
+    let friendly = rawMsg;
+    if (lower.includes('api key') || lower.includes('401') || lower.includes('403') || lower.includes('invalid')) {
+      friendly = 'API 키가 유효하지 않거나 권한이 없습니다. AI Studio에서 발급한 키를 다시 확인해 주세요.';
+    } else if (lower.includes('429') || lower.includes('quota') || lower.includes('resource_exhausted')) {
+      friendly = '무료 할당량(429)을 초과했습니다. 잠시 후 다시 테스트해 주세요.';
+    }
+    return {
+      ok: false,
+      latencyMs,
+      message: friendly,
+    };
+  }
+}
+

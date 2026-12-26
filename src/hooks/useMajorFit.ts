@@ -53,6 +53,7 @@ import {
 } from '../services/matcher/subjectMatcher';
 import {
   clearMajorCache,
+  clearStoredApiKey,
   deleteDiagnosisReport,
   deleteStoredGuidebook,
   deleteTeacherMajorOverride,
@@ -146,6 +147,7 @@ function triggerBrowserDownload(blob: Blob, filename: string): void {
 
 export function useMajorFit() {
   const [apiKey, setApiKeyState] = useState<string>(() => loadApiKey());
+  const [isPublicPcMode, setIsPublicPcMode] = useState<boolean>(false);
   const [storeName, setStoreNameState] = useState<string>(() => loadStoreName());
   const [storeQuota, setStoreQuota] = useState<StoreQuotaSummary | null>(null);
   const [guidebooks, setGuidebooks] = useState<GuidebookDoc[]>([]);
@@ -315,11 +317,26 @@ export function useMajorFit() {
     };
   }, [storeQuota, guidebooks, storeName]);
 
-  const updateApiKey = useCallback((nextKey: string) => {
+  const updateApiKey = useCallback((nextKey: string, doNotPersist = false) => {
     const trimmed = nextKey.trim();
     setApiKeyState(trimmed);
-    saveApiKey(trimmed);
+    setIsPublicPcMode(doNotPersist);
+    saveApiKey(trimmed, doNotPersist);
     setErrorMessage('');
+    if (trimmed) {
+      setStatusMessage(
+        doNotPersist
+          ? '공용 PC 임시 모드로 API 키를 연결했습니다. (브라우저에 저장되지 않음)'
+          : 'Gemini API 키를 브라우저에 저장하고 연결했습니다.',
+      );
+    }
+  }, []);
+
+  const clearApiKey = useCallback(() => {
+    setApiKeyState('');
+    setIsPublicPcMode(false);
+    clearStoredApiKey();
+    setStatusMessage('API 키를 메모리와 브라우저 저장소에서 삭제했습니다.');
   }, []);
 
   const updateSchoolOffered = useCallback(
@@ -1254,6 +1271,7 @@ export function useMajorFit() {
   return {
     apiKey,
     hasApiKey,
+    isPublicPcMode,
     isLiveMode,
     storeName,
     effectiveQuota,
@@ -1294,6 +1312,7 @@ export function useMajorFit() {
     mediaPreviews,
     loadingMediaId,
     updateApiKey,
+    clearApiKey,
     updateSchoolOffered,
     applySmartPasteSubjects,
     applySchoolOfferedPaste,

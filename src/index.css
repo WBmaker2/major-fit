@@ -45,9 +45,14 @@ dialog:modal {
 }
 
 dialog::backdrop {
-  background: rgb(15 23 42 / 0.45);
+  background: rgb(15 23 42 / 0.52);
+  backdrop-filter: blur(4px);
   overflow: hidden;
   overscroll-behavior: contain;
+}
+
+dialog.mf-apikey-dialog:modal {
+  max-width: min(540px, calc(100vw - 2rem));
 }
 
 /* Tab active underline via pseudo-element (WCAG 1.4.1 & forced-colors safe) */

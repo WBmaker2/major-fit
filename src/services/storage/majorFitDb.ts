@@ -236,11 +236,22 @@ export function loadApiKey(): string {
   }
 }
 
-export function saveApiKey(apiKey: string): void {
+export function saveApiKey(apiKey: string, doNotPersist = false): void {
   try {
     const trimmed = apiKey.trim();
-    if (!trimmed) localStorage.removeItem(LS_API_KEY);
-    else localStorage.setItem(LS_API_KEY, trimmed);
+    if (doNotPersist || !trimmed) {
+      localStorage.removeItem(LS_API_KEY);
+    } else {
+      localStorage.setItem(LS_API_KEY, trimmed);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export function clearStoredApiKey(): void {
+  try {
+    localStorage.removeItem(LS_API_KEY);
   } catch {
     // ignore
   }
